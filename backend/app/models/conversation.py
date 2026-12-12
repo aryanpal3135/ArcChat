@@ -1,9 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.database import Base
+from app.core.database import Base, UTCDateTime
 from app.core.security import utc_now
 
 
@@ -26,8 +26,8 @@ class Conversation(Base):
         ForeignKey("messages.id", use_alter=True, name="fk_conversations_last_message_id", ondelete="SET NULL"),
         nullable=True,
     )
-    last_activity_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    last_activity_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
     creator = relationship("User", foreign_keys=[created_by])
     members = relationship(
@@ -66,8 +66,8 @@ class ConversationMember(Base):
         ForeignKey("messages.id", use_alter=True, name="fk_members_last_read_message_id", ondelete="SET NULL"),
         nullable=True,
     )
-    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
-    left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    joined_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    left_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
     conversation = relationship("Conversation", back_populates="members")
     user = relationship("User", back_populates="memberships")

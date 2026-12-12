@@ -226,12 +226,13 @@ def test_disappearing_messages_timer_and_expiry(client, seeded_session):
         assert ack["data"]["expires_at"] is not None
         msg_id = ack["data"]["message_id"]
 
-    # Visible before expiry
-    before_ids = [
-        m["id"]
-        for m in client.get(f"/conversations/{conv_id}/messages", headers=demo_headers).json()["items"]
-    ]
-    assert msg_id in before_ids
+    # Visible before expiry, and serialized with explicit UTC timezone offset
+    items_before = client.get(
+        f"/conversations/{conv_id}/messages", headers=demo_headers
+    ).json()["items"]
+    matched_before = next(m for m in items_before if m["id"] == msg_id)
+    assert matched_before["expires_at"].endswith("Z") or matched_before["expires_at"].endswith("+00:00")
+    assert matched_before["created_at"].endswith("Z") or matched_before["created_at"].endswith("+00:00")
 
     # Simulate expiry in DB -> hidden from history, sync, and conversation last_message
     db_msg = seeded_session.get(Message, msg_id)

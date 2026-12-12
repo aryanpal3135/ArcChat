@@ -19,13 +19,19 @@ export function getInitials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+export function parseUtcDate(iso: string): Date {
+  // Treat ISO timestamps without explicit offset as UTC rather than local time
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso);
+  return new Date(hasTimezone ? iso : `${iso}Z`);
+}
+
 export function formatTime(iso: string): string {
-  const date = new Date(iso);
+  const date = parseUtcDate(iso);
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 export function formatChatListTime(iso: string): string {
-  const date = new Date(iso);
+  const date = parseUtcDate(iso);
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -38,7 +44,7 @@ export function formatChatListTime(iso: string): string {
 }
 
 export function formatDateDivider(iso: string): string {
-  const date = new Date(iso);
+  const date = parseUtcDate(iso);
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -53,7 +59,7 @@ export function formatLastSeen(isOnline: boolean, lastSeenAt: string | null): st
   if (isOnline) return "Online";
   if (!lastSeenAt) return "Offline";
 
-  const date = new Date(lastSeenAt);
+  const date = parseUtcDate(lastSeenAt);
   const diffMinutes = Math.floor((Date.now() - date.getTime()) / 60000);
   if (diffMinutes < 1) return "Last seen just now";
   if (diffMinutes < 60) return `Last seen ${diffMinutes}m ago`;

@@ -7,6 +7,7 @@ import {
   uploadsApi,
   usersApi,
 } from "@/lib/api";
+import { parseUtcDate } from "@/lib/format";
 import { signalSocket } from "@/lib/socket";
 import type {
   AttachmentPayload,
@@ -34,7 +35,8 @@ function sortConversationIds(map: Record<number, Conversation>): number[] {
   return Object.values(map)
     .sort((a, b) => {
       const timeDiff =
-        new Date(b.last_activity_at).getTime() - new Date(a.last_activity_at).getTime();
+        parseUtcDate(b.last_activity_at).getTime() -
+        parseUtcDate(a.last_activity_at).getTime();
       return timeDiff !== 0 ? timeDiff : b.id - a.id;
     })
     .map((c) => c.id);
@@ -455,7 +457,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const nextMessages = { ...state.messagesByConversation };
       for (const [cidStr, list] of Object.entries(nextMessages)) {
         const filtered = list.filter(
-          (m) => !m.expires_at || new Date(m.expires_at).getTime() > now
+          (m) => !m.expires_at || parseUtcDate(m.expires_at).getTime() > now
         );
         if (filtered.length !== list.length) {
           nextMessages[Number(cidStr)] = filtered;
@@ -467,7 +469,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       for (const [cidStr, conv] of Object.entries(nextConvs)) {
         if (
           conv.last_message?.expires_at &&
-          new Date(conv.last_message.expires_at).getTime() <= now
+          parseUtcDate(conv.last_message.expires_at).getTime() <= now
         ) {
           const remaining = nextMessages[Number(cidStr)] ?? [];
           nextConvs[Number(cidStr)] = {

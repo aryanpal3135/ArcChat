@@ -1,8 +1,31 @@
-from sqlalchemy import create_engine, event, text
+from datetime import timezone
+
+from sqlalchemy import DateTime, TypeDecorator, create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.core.config import settings
+
+
+class UTCDateTime(TypeDecorator):
+    """Stores UTC datetimes in SQLite and always restores timezone.utc on read."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
 
 # SQLite only allows one thread per connection by default; check_same_thread=False
 # lets FastAPI share the connection pool safely across async request workers.
