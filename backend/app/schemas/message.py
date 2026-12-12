@@ -49,3 +49,24 @@ class MessagePageOut(BaseModel):
 
     items: list[MessageOut]
     has_more: bool
+
+
+class ReadUpToIn(BaseModel):
+    """Optional request body for POST /conversations/{id}/read."""
+
+    up_to_message_id: int | None = None
+
+
+class ReadUpToOut(BaseModel):
+    """Response for POST /conversations/{id}/read."""
+
+    conversation_id: int
+    last_read_message_id: int | None = None
+
+
+class SyncOut(BaseModel):
+    """Delta sync payload returned by GET /sync?after_message_id=."""
+
+    messages: list[MessageOut]
+    latest_message_id: int
+    has_more: bool = False

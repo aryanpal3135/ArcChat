@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from contextlib import contextmanager
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -19,6 +20,24 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+@contextmanager
+def open_db_session(app=None) -> Generator[Session, None, None]:
+    """Open a short-lived DB session (used by WebSocket handlers per event).
+
+    Respects FastAPI dependency_overrides[get_db] so tests use the test database.
+    """
+    override = app.dependency_overrides.get(get_db) if app is not None else None
+    gen = override() if override is not None else get_db()
+    db = next(gen)
+    try:
+        yield db
+    finally:
+        try:
+            next(gen)
+        except StopIteration:
+            pass
 
 
 def get_current_user(
