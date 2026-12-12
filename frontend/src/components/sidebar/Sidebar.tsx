@@ -1,6 +1,6 @@
 "use client";
 
-import { Filter, Lock, PenSquare, Search, X } from "lucide-react";
+import { Filter, Lock, PenSquare, Search, UserPlus, Users, X } from "lucide-react";
 
 import { ChatListItem } from "@/components/sidebar/ChatListItem";
 import { APP_NAME, getDisplayName } from "@/lib/format";
@@ -22,7 +22,7 @@ export function Sidebar() {
   const setSearchQuery = useUiStore((s) => s.setSearchQuery);
   const unreadOnly = useUiStore((s) => s.unreadOnly);
   const toggleUnreadOnly = useUiStore((s) => s.toggleUnreadOnly);
-  const addToast = useUiStore((s) => s.addToast);
+  const openModal = useUiStore((s) => s.openModal);
 
   if (!user) return null;
 
@@ -75,7 +75,7 @@ export function Sidebar() {
           </span>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             title={unreadOnly ? "Showing unread only" : "Filter unread chats"}
@@ -91,8 +91,28 @@ export function Sidebar() {
 
           <button
             type="button"
-            title="New chat (Phase 6)"
-            onClick={() => addToast("New chat & group modals open in Phase 6")}
+            title="Contacts"
+            onClick={() => openModal("add-contact")}
+            className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:opacity-80"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <UserPlus className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            title="New group"
+            onClick={() => openModal("new-group")}
+            className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:opacity-80"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <Users className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            title="New chat"
+            onClick={() => openModal("new-chat")}
             className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:opacity-80"
             style={{ color: "var(--text-primary)" }}
           >

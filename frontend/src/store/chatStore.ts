@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import { contactsApi, conversationsApi, syncApi } from "@/lib/api";
+import { contactsApi, conversationsApi, syncApi, usersApi } from "@/lib/api";
 import { signalSocket } from "@/lib/socket";
 import type {
   Contact,
@@ -49,7 +49,26 @@ interface ChatState {
 
   fetchConversations: () => Promise<void>;
   fetchContacts: () => Promise<void>;
+  searchUsers: (query: string) => Promise<User[]>;
+  startDirectChat: (userId: number) => Promise<Conversation>;
+  createGroup: (name: string, memberIds: number[]) => Promise<Conversation>;
+  addContact: (payload: {
+    contact_user_id?: number;
+    phone_number?: string;
+    username?: string;
+    nickname?: string;
+  }) => Promise<Contact>;
+  removeContact: (contactId: number) => Promise<void>;
+  renameGroup: (conversationId: number, name: string) => Promise<Conversation>;
+  addGroupMembers: (conversationId: number, userIds: number[]) => Promise<Conversation>;
+  removeOrLeaveMember: (conversationId: number, userId: number) => Promise<void>;
+  setMemberRole: (
+    conversationId: number,
+    userId: number,
+    role: "admin" | "member"
+  ) => Promise<Conversation>;
   upsertConversation: (conversation: Conversation) => void;
+  removeConversationLocally: (conversationId: number) => void;
   setActiveConversation: (conversationId: number | null) => void;
   loadMessages: (conversationId: number) => Promise<void>;
   loadOlderMessages: (conversationId: number) => Promise<void>;
@@ -132,12 +151,89 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
+  searchUsers: async (query) => {
+    return await usersApi.search(query);
+  },
+
+  startDirectChat: async (userId) => {
+    const conv = await conversationsApi.getOrCreateDirect(userId);
+    get().upsertConversation(conv);
+    set({ activeConversationId: conv.id });
+    return conv;
+  },
+
+  createGroup: async (name, memberIds) => {
+    const conv = await conversationsApi.createGroup({ name, member_ids: memberIds });
+    get().upsertConversation(conv);
+    set({ activeConversationId: conv.id });
+    return conv;
+  },
+
+  addContact: async (payload) => {
+    const created = await contactsApi.add(payload);
+    set((state) => ({ contacts: [...state.contacts, created] }));
+    return created;
+  },
+
+  removeContact: async (contactId) => {
+    await contactsApi.remove(contactId);
+    set((state) => ({
+      contacts: state.contacts.filter((c) => c.id !== contactId),
+    }));
+  },
+
+  renameGroup: async (conversationId, name) => {
+    const updated = await conversationsApi.renameGroup(conversationId, name);
+    get().upsertConversation(updated);
+    return updated;
+  },
+
+  addGroupMembers: async (conversationId, userIds) => {
+    const updated = await conversationsApi.addMembers(conversationId, userIds);
+    get().upsertConversation(updated);
+    return updated;
+  },
+
+  removeOrLeaveMember: async (conversationId, userId) => {
+    await conversationsApi.removeMember(conversationId, userId);
+    const remaining = await conversationsApi.getDetail(conversationId).catch(() => null);
+    if (remaining) {
+      get().upsertConversation(remaining);
+    } else {
+      get().removeConversationLocally(conversationId);
+    }
+  },
+
+  setMemberRole: async (conversationId, userId, role) => {
+    const updated = await conversationsApi.updateMemberRole(conversationId, userId, role);
+    get().upsertConversation(updated);
+    return updated;
+  },
+
   upsertConversation: (conversation) => {
     set((state) => {
       const nextMap = { ...state.conversations, [conversation.id]: conversation };
       return {
         conversations: nextMap,
         conversationOrder: sortConversationIds(nextMap),
+      };
+    });
+  },
+
+  removeConversationLocally: (conversationId) => {
+    set((state) => {
+      const nextMap = { ...state.conversations };
+      delete nextMap[conversationId];
+      const nextMsgs = { ...state.messagesByConversation };
+      delete nextMsgs[conversationId];
+      return {
+        conversations: nextMap,
+        conversationOrder: sortConversationIds(nextMap),
+        messagesByConversation: nextMsgs,
+        activeConversationId:
+          state.activeConversationId === conversationId
+            ? null
+            : state.activeConversationId,
       };
     });
   },
@@ -558,7 +654,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
 
     if (event.type === "conversation.updated") {
-      get().upsertConversation(event.data.conversation);
+      if (event.data.removed && event.data.conversation_id) {
+        get().removeConversationLocally(event.data.conversation_id);
+      } else if (event.data.conversation) {
+        get().upsertConversation(event.data.conversation);
+      }
     }
   },
 

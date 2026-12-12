@@ -19,6 +19,7 @@ export function ChatHeader({
   typingUserIds,
 }: ChatHeaderProps) {
   const addToast = useUiStore((s) => s.addToast);
+  const openModal = useUiStore((s) => s.openModal);
 
   const isGroup = conversation.type === "group";
   const title = isGroup
@@ -124,8 +125,8 @@ export function ChatHeader({
         {isGroup && (
           <button
             type="button"
-            title="Group info (Phase 6)"
-            onClick={() => addToast("Group management opens in Phase 6")}
+            title="Group info & members"
+            onClick={() => openModal("group-info")}
             className="flex h-9 w-9 items-center justify-center rounded-full transition hover:opacity-80"
             style={{ color: "var(--text-secondary)" }}
           >

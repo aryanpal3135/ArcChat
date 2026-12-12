@@ -143,6 +143,39 @@ export const conversationsApi = {
       body: JSON.stringify({ user_id: userId }),
     });
   },
+  createGroup(payload: { name: string; member_ids: number[] }) {
+    return apiFetch<Conversation>("/conversations/group", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  renameGroup(conversationId: number, name: string) {
+    return apiFetch<Conversation>(`/conversations/${conversationId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    });
+  },
+  addMembers(conversationId: number, userIds: number[]) {
+    return apiFetch<Conversation>(`/conversations/${conversationId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ user_ids: userIds }),
+    });
+  },
+  removeMember(conversationId: number, userId: number) {
+    return apiFetch<{ removed: boolean; conversation_id: number; user_id: number }>(
+      `/conversations/${conversationId}/members/${userId}`,
+      { method: "DELETE" }
+    );
+  },
+  updateMemberRole(conversationId: number, userId: number, role: "admin" | "member") {
+    return apiFetch<Conversation>(
+      `/conversations/${conversationId}/members/${userId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ role }),
+      }
+    );
+  },
   getDetail(conversationId: number) {
     return apiFetch<Conversation>(`/conversations/${conversationId}`);
   },

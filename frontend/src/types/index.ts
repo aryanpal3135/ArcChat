@@ -150,7 +150,9 @@ export type ServerWsEvent =
   | {
       type: "conversation.updated";
       data: {
-        conversation: Conversation;
+        conversation?: Conversation;
+        conversation_id?: number;
+        removed?: boolean;
       };
     }
   | {

@@ -1,6 +1,7 @@
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.message import MessageOut, UserBriefOut
 
@@ -9,6 +10,32 @@ class DirectConversationIn(BaseModel):
     """Request body for POST /conversations/direct."""
 
     user_id: int
+
+
+class GroupCreateIn(BaseModel):
+    """Request body for POST /conversations/group."""
+
+    name: str = Field(min_length=1, max_length=120)
+    member_ids: list[int] = Field(default_factory=list)
+
+
+class ConversationUpdateIn(BaseModel):
+    """Request body for PATCH /conversations/{id}."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    avatar_url: str | None = Field(default=None, max_length=500)
+
+
+class GroupMembersAddIn(BaseModel):
+    """Request body for POST /conversations/{id}/members."""
+
+    user_ids: list[int] = Field(min_length=1)
+
+
+class GroupMemberRoleIn(BaseModel):
+    """Request body for PATCH /conversations/{id}/members/{user_id}."""
+
+    role: Literal["admin", "member"]
 
 
 class ConversationMemberOut(BaseModel):

@@ -1,14 +1,48 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, get_db
 from app.models.user import User
 from app.realtime.manager import manager
-from app.schemas.conversation import ConversationOut, DirectConversationIn
-from app.schemas.message import MessagePageOut, ReadUpToIn, ReadUpToOut
-from app.services import conversation_service, message_service
+from app.schemas.conversation import (
+    ConversationOut,
+    ConversationUpdateIn,
+    DirectConversationIn,
+    GroupCreateIn,
+    GroupMemberRoleIn,
+    GroupMembersAddIn,
+)
+from app.schemas.message import MessageOut, MessagePageOut, ReadUpToIn, ReadUpToOut
+from app.services import conversation_service, group_service, message_service
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
+
+
+async def _broadcast_group_update(
+    member_updates: dict[int, dict],
+    sys_msg_out: MessageOut | None = None,
+    removed_user_id: int | None = None,
+    conversation_id: int | None = None,
+) -> None:
+    """Push per-user conversation.updated and any system message to active members."""
+    for uid, conv_payload in member_updates.items():
+        await manager.send_to_user(
+            uid,
+            "conversation.updated",
+            {"conversation": conv_payload},
+        )
+    if sys_msg_out is not None and member_updates:
+        await manager.broadcast_to_users(
+            list(member_updates.keys()),
+            "message.new",
+            {"message": sys_msg_out.model_dump(mode="json")},
+        )
+    if removed_user_id is not None and conversation_id is not None:
+        await manager.send_to_user(
+            removed_user_id,
+            "conversation.updated",
+            {"conversation_id": conversation_id, "removed": True},
+        )
 
 
 @router.get("", response_model=list[ConversationOut])
@@ -30,6 +64,86 @@ def get_or_create_direct_conversation(
     return conversation_service.get_or_create_direct_conversation(
         db, current_user, payload.user_id
     )
+
+
+@router.post("/group", response_model=ConversationOut, status_code=status.HTTP_201_CREATED)
+async def create_group_conversation(
+    payload: GroupCreateIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Create a group chat with current_user as admin and notify members."""
+    my_out, member_updates, sys_msg_out = group_service.create_group(
+        db, current_user, payload
+    )
+    await _broadcast_group_update(member_updates, sys_msg_out=sys_msg_out)
+    return my_out
+
+
+@router.patch("/{conversation_id}", response_model=ConversationOut)
+async def update_group_conversation(
+    conversation_id: int,
+    payload: ConversationUpdateIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Rename a group or update its avatar (admin only)."""
+    my_out, member_updates, sys_msg_out = group_service.update_group(
+        db, current_user, conversation_id, payload
+    )
+    await _broadcast_group_update(member_updates, sys_msg_out=sys_msg_out)
+    return my_out
+
+
+@router.post("/{conversation_id}/members", response_model=ConversationOut)
+async def add_group_members(
+    conversation_id: int,
+    payload: GroupMembersAddIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Add members to a group (admin only)."""
+    my_out, member_updates, sys_msg_out = group_service.add_members(
+        db, current_user, conversation_id, payload.user_ids
+    )
+    await _broadcast_group_update(member_updates, sys_msg_out=sys_msg_out)
+    return my_out
+
+
+@router.delete("/{conversation_id}/members/{user_id}")
+async def remove_or_leave_group_member(
+    conversation_id: int,
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Remove a member (admin only) or leave the group (when user_id == me)."""
+    member_updates, removed_uid, sys_msg_out = group_service.remove_or_leave_member(
+        db, current_user, conversation_id, user_id
+    )
+    await _broadcast_group_update(
+        member_updates,
+        sys_msg_out=sys_msg_out,
+        removed_user_id=removed_uid,
+        conversation_id=conversation_id,
+    )
+    return {"removed": True, "conversation_id": conversation_id, "user_id": removed_uid}
+
+
+@router.patch("/{conversation_id}/members/{user_id}", response_model=ConversationOut)
+async def update_group_member_role(
+    conversation_id: int,
+    user_id: int,
+    payload: GroupMemberRoleIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Promote or demote a group member's role (admin only)."""
+    my_out, member_updates, sys_msg_out = group_service.update_member_role(
+        db, current_user, conversation_id, user_id, payload.role
+    )
+    await _broadcast_group_update(member_updates, sys_msg_out=sys_msg_out)
+    return my_out
 
 
 @router.get("/{conversation_id}", response_model=ConversationOut)
