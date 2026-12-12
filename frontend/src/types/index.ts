@@ -46,6 +46,17 @@ export interface ReplyPreview {
   body: string;
 }
 
+export interface MessageReaction {
+  user_id: number;
+  emoji: string;
+}
+
+export interface AttachmentPayload {
+  attachment_url: string;
+  attachment_name: string;
+  attachment_type: string;
+}
+
 export interface Message {
   id: number;
   conversation_id: number;
@@ -53,12 +64,16 @@ export interface Message {
   client_id: string;
   type: "text" | "system";
   body: string;
+  attachment_url: string | null;
+  attachment_name: string | null;
+  attachment_type: string | null;
   reply_to_id: number | null;
   reply_to: ReplyPreview | null;
   expires_at: string | null;
   created_at: string;
   status: MessageStatus;
   sender: UserBrief | null;
+  reactions: MessageReaction[];
   // Client-only temporary ID before server ack resolves
   isOptimistic?: boolean;
 }
@@ -84,6 +99,7 @@ export interface Conversation {
   direct_key: string | null;
   name: string | null;
   avatar_url: string | null;
+  disappearing_seconds: number | null;
   created_by: number;
   last_message_id: number | null;
   last_activity_at: string;
@@ -114,6 +130,7 @@ export type ServerWsEvent =
         conversation_id: number;
         status: MessageStatus;
         created_at: string;
+        expires_at?: string | null;
       };
     }
   | {
@@ -129,6 +146,14 @@ export type ServerWsEvent =
         conversation_id: number;
         status: MessageStatus;
         user_id: number;
+      };
+    }
+  | {
+      type: "message.reaction";
+      data: {
+        message_id: number;
+        conversation_id: number;
+        reactions: MessageReaction[];
       };
     }
   | {
@@ -182,6 +207,7 @@ export type ModalType =
   | "encryption-info"
   | "message-info"
   | "forward-message"
+  | "disappearing-messages"
   | null;
 
 export interface ToastItem {

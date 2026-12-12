@@ -39,6 +39,7 @@ interface MessageListProps {
   typingUserIds: number[];
   onLoadOlder: () => void;
   onReply: (message: Message) => void;
+  onReact: (messageId: number, emoji: string) => void;
 }
 
 export function MessageList({
@@ -51,6 +52,7 @@ export function MessageList({
   typingUserIds,
   onLoadOlder,
   onReply,
+  onReact,
 }: MessageListProps) {
   const conversationId = conversation.id;
   const isGroup = conversation.type === "group";
@@ -243,11 +245,13 @@ export function MessageList({
 
                 <MessageBubble
                   message={msg}
+                  currentUserId={currentUserId}
                   isOwn={msg.sender_id === currentUserId}
                   isGroup={isGroup}
                   isFirstInGroup={isFirstInGroup}
                   isLastInGroup={isLastInGroup}
                   onReply={onReply}
+                  onReact={onReact}
                 />
               </div>
             );

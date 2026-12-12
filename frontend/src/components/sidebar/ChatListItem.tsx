@@ -46,11 +46,20 @@ export function ChatListItem({
     if (isTyping) return "Typing...";
     if (!lastMsg) return "No messages yet";
     if (lastMsg.type === "system") return lastMsg.body;
+
+    const contentPreview =
+      lastMsg.body ||
+      (lastMsg.attachment_type?.startsWith("image/")
+        ? "📷 Photo"
+        : lastMsg.attachment_name
+          ? `📎 ${lastMsg.attachment_name}`
+          : "");
+
     if (isGroup && lastMsg.sender) {
       const senderPrefix = isSentByMe ? "You" : getDisplayName(lastMsg.sender).split(" ")[0];
-      return `${senderPrefix}: ${lastMsg.body}`;
+      return `${senderPrefix}: ${contentPreview}`;
     }
-    return lastMsg.body;
+    return contentPreview;
   }
 
   return (

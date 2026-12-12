@@ -22,8 +22,11 @@ async def _handle_client_event(websocket: WebSocket, user_id: int, payload: dict
     if event_type == "message.send":
         conversation_id = data.get("conversation_id")
         client_id = data.get("client_id")
-        body = data.get("body")
+        body = data.get("body", "")
         reply_to_id = data.get("reply_to_id")
+        attachment_url = data.get("attachment_url")
+        attachment_name = data.get("attachment_name")
+        attachment_type = data.get("attachment_type")
 
         if (
             not isinstance(conversation_id, int)
@@ -49,6 +52,9 @@ async def _handle_client_event(websocket: WebSocket, user_id: int, payload: dict
                     client_id=client_id,
                     body=body,
                     reply_to_id=reply_to_id,
+                    attachment_url=attachment_url if isinstance(attachment_url, str) else None,
+                    attachment_name=attachment_name if isinstance(attachment_name, str) else None,
+                    attachment_type=attachment_type if isinstance(attachment_type, str) else None,
                 )
             except HTTPException as exc:
                 await manager.send_to_socket(
@@ -67,6 +73,7 @@ async def _handle_client_event(websocket: WebSocket, user_id: int, payload: dict
                 "conversation_id": msg_out.conversation_id,
                 "status": msg_out.status,
                 "created_at": msg_out.created_at.isoformat(),
+                "expires_at": msg_out.expires_at.isoformat() if msg_out.expires_at else None,
             },
         )
         if not already_existed:
@@ -147,6 +154,41 @@ async def _handle_client_event(websocket: WebSocket, user_id: int, payload: dict
                 "conversation_id": conversation_id,
                 "user_id": user_id,
                 "is_typing": event_type == "typing.start",
+            },
+        )
+        return
+
+    if event_type == "message.reaction":
+        message_id = data.get("message_id")
+        emoji = data.get("emoji")
+        if not isinstance(message_id, int) or not isinstance(emoji, str):
+            await manager.send_to_socket(
+                websocket,
+                "error",
+                {"code": "invalid_payload", "message": "message.reaction requires message_id and emoji"},
+            )
+            return
+
+        with open_db_session(websocket.app) as db:
+            try:
+                conv_id, reactions, member_ids = message_service.toggle_reaction(
+                    db, user_id, message_id, emoji
+                )
+            except HTTPException as exc:
+                await manager.send_to_socket(
+                    websocket,
+                    "error",
+                    {"code": "reaction_failed", "message": str(exc.detail)},
+                )
+                return
+
+        await manager.broadcast_to_users(
+            member_ids,
+            "message.reaction",
+            {
+                "message_id": message_id,
+                "conversation_id": conv_id,
+                "reactions": reactions,
             },
         )
         return

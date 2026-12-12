@@ -8,6 +8,7 @@ __pycache__/
 *.db
 *.sqlite3
 .env
+backend/uploads/
 
 # Node / Frontend
 frontend/node_modules/

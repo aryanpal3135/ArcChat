@@ -38,6 +38,12 @@ class GroupMemberRoleIn(BaseModel):
     role: Literal["admin", "member"]
 
 
+class DisappearingTimerIn(BaseModel):
+    """Request body for PATCH /conversations/{id}/disappearing."""
+
+    seconds: int | None = Field(default=None, ge=5, le=604800)
+
+
 class ConversationMemberOut(BaseModel):
     """Member entry inside a conversation."""
 
@@ -58,6 +64,7 @@ class ConversationOut(BaseModel):
     direct_key: str | None = None
     name: str | None = None
     avatar_url: str | None = None
+    disappearing_seconds: int | None = None
     created_by: int
     last_message_id: int | None = None
     last_activity_at: datetime

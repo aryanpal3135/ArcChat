@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -19,6 +19,27 @@ def enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
+
+
+def ensure_sqlite_columns(target_engine: Engine) -> None:
+    """Safely add new nullable columns to existing SQLite databases without data loss."""
+    migrations = {
+        "conversations": [("disappearing_seconds", "INTEGER")],
+        "messages": [
+            ("attachment_url", "VARCHAR(500)"),
+            ("attachment_name", "VARCHAR(255)"),
+            ("attachment_type", "VARCHAR(120)"),
+        ],
+    }
+    with target_engine.begin() as conn:
+        for table, columns in migrations.items():
+            existing = {
+                row[1]
+                for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+            }
+            for col_name, col_type in columns:
+                if col_name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type}"))
 
 
 class Base(DeclarativeBase):

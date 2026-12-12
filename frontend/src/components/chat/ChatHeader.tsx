@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Info, Lock, Phone, Video } from "lucide-react";
+import { ArrowLeft, Info, Lock, Phone, Timer, Video } from "lucide-react";
 
 import { Avatar } from "@/components/common/Avatar";
 import { formatLastSeen, getDisplayName } from "@/lib/format";
@@ -117,6 +117,32 @@ export function ChatHeader({
       </div>
 
       <div className="flex items-center gap-1">
+        <button
+          type="button"
+          title="Disappearing messages"
+          onClick={() => openModal("disappearing-messages")}
+          className="inline-flex h-9 items-center gap-1 rounded-full px-2 transition hover:opacity-80"
+          style={{
+            color: conversation.disappearing_seconds
+              ? "var(--accent-blue)"
+              : "var(--text-secondary)",
+            backgroundColor: conversation.disappearing_seconds
+              ? "var(--bg-selected)"
+              : "transparent",
+          }}
+        >
+          <Timer className="h-4.5 w-4.5" />
+          {conversation.disappearing_seconds && (
+            <span className="text-[11px] font-semibold">
+              {conversation.disappearing_seconds < 60
+                ? `${conversation.disappearing_seconds}s`
+                : conversation.disappearing_seconds < 3600
+                  ? `${conversation.disappearing_seconds / 60}m`
+                  : `${conversation.disappearing_seconds / 3600}h`}
+            </span>
+          )}
+        </button>
+
         <button
           type="button"
           title="Voice call"

@@ -1,13 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Copy, Forward, Info, MoreHorizontal, Reply } from "lucide-react";
+import {
+  Copy,
+  FileText,
+  Forward,
+  Info,
+  MoreHorizontal,
+  Reply,
+  Timer,
+} from "lucide-react";
 
 import { MessageTicks } from "@/components/chat/MessageTicks";
 import { Avatar } from "@/components/common/Avatar";
+import { API_BASE_URL } from "@/lib/api";
 import { formatTime, getDisplayName } from "@/lib/format";
 import { useUiStore } from "@/store/uiStore";
 import type { Message } from "@/types";
+
+const QUICK_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 const SENDER_NAME_COLORS: Record<string, string> = {
   blue: "#2c6bed",
@@ -21,20 +32,24 @@ const SENDER_NAME_COLORS: Record<string, string> = {
 
 interface MessageBubbleProps {
   message: Message;
+  currentUserId: number;
   isOwn: boolean;
   isGroup: boolean;
   isFirstInGroup: boolean;
   isLastInGroup: boolean;
   onReply: (message: Message) => void;
+  onReact: (messageId: number, emoji: string) => void;
 }
 
 export function MessageBubble({
   message,
+  currentUserId,
   isOwn,
   isGroup,
   isFirstInGroup,
   isLastInGroup,
   onReply,
+  onReact,
 }: MessageBubbleProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -88,12 +103,39 @@ export function MessageBubble({
   async function handleCopy() {
     setMenuOpen(false);
     try {
-      await navigator.clipboard.writeText(message.body);
+      await navigator.clipboard.writeText(message.body || message.attachment_name || "");
       addToast("Copied text", "info");
     } catch {
       addToast("Could not copy text", "error");
     }
   }
+
+  // Group reactions by emoji: [{ emoji, count, mine }]
+  const groupedReactions = (() => {
+    const map = new Map<string, { emoji: string; count: number; mine: boolean }>();
+    for (const r of message.reactions ?? []) {
+      const existing = map.get(r.emoji);
+      if (existing) {
+        existing.count += 1;
+        if (r.user_id === currentUserId) existing.mine = true;
+      } else {
+        map.set(r.emoji, {
+          emoji: r.emoji,
+          count: 1,
+          mine: r.user_id === currentUserId,
+        });
+      }
+    }
+    return Array.from(map.values());
+  })();
+
+  const attachmentSrc = message.attachment_url
+    ? message.attachment_url.startsWith("http")
+      ? message.attachment_url
+      : `${API_BASE_URL}${message.attachment_url}`
+    : null;
+  const isImageAttachment =
+    Boolean(attachmentSrc) && Boolean(message.attachment_type?.startsWith("image/"));
 
   const actionMenu = (
     <div ref={menuRef} className="relative flex shrink-0 items-center self-center">
@@ -114,7 +156,7 @@ export function MessageBubble({
 
       {menuOpen && (
         <div
-          className={`absolute bottom-8 z-30 w-36 rounded-xl border p-1 shadow-lg ${
+          className={`absolute bottom-8 z-30 w-48 rounded-xl border p-1.5 shadow-lg ${
             isOwn ? "right-0" : "left-0"
           }`}
           style={{
@@ -123,6 +165,27 @@ export function MessageBubble({
             color: "var(--text-primary)",
           }}
         >
+          {!message.isOptimistic && (
+            <div
+              className="mb-1 flex items-center justify-between border-b px-1 pb-1.5"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              {QUICK_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onReact(message.id, emoji);
+                  }}
+                  className="rounded-md p-1 text-sm transition hover:scale-115"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+
           {!message.isOptimistic && (
             <button
               type="button"
@@ -201,74 +264,143 @@ export function MessageBubble({
 
   return (
     <div
-      className={`group flex items-end gap-1.5 ${isOwn ? "justify-end" : "justify-start"} ${
+      className={`group flex flex-col ${isOwn ? "items-end" : "items-start"} ${
         isFirstInGroup ? "mt-2.5" : "mt-0.5"
       }`}
     >
-      {!isOwn && isGroup && (
-        <div className="w-7 shrink-0">
-          {isLastInGroup && (
-            <Avatar
-              name={senderName}
-              color={message.sender?.avatar_color}
-              imageUrl={message.sender?.avatar_url}
-              size="sm"
-            />
-          )}
-        </div>
-      )}
-
-      {isOwn && actionMenu}
-
-      <div
-        className={`max-w-[72%] px-3.5 py-2 shadow-2xs ${bubbleRadius}`}
-        style={{
-          backgroundColor: isOwn
-            ? "var(--bg-bubble-sent)"
-            : "var(--bg-bubble-received)",
-          color: isOwn ? "var(--text-on-sent)" : "var(--text-primary)",
-        }}
-      >
-        {!isOwn && isGroup && isFirstInGroup && (
-          <p className="mb-0.5 text-xs font-semibold" style={{ color: senderColor }}>
-            {senderName}
-          </p>
-        )}
-
-        {message.reply_to && (
-          <div
-            className="mb-1.5 rounded-lg border-l-3 px-2.5 py-1 text-xs"
-            style={{
-              backgroundColor: isOwn
-                ? "rgba(255, 255, 255, 0.16)"
-                : "rgba(0, 0, 0, 0.06)",
-              borderColor: isOwn ? "#ffffff" : "var(--accent-blue)",
-            }}
-          >
-            <p className="font-semibold">{message.reply_to.sender_name}</p>
-            <p className="truncate opacity-85">{message.reply_to.body}</p>
+      <div className={`flex w-full items-end gap-1.5 ${isOwn ? "justify-end" : "justify-start"}`}>
+        {!isOwn && isGroup && (
+          <div className="w-7 shrink-0">
+            {isLastInGroup && (
+              <Avatar
+                name={senderName}
+                color={message.sender?.avatar_color}
+                imageUrl={message.sender?.avatar_url}
+                size="sm"
+              />
+            )}
           </div>
         )}
 
-        <div className="flex flex-wrap items-end gap-x-2.5 gap-y-0.5">
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-            {message.body}
-          </p>
+        {isOwn && actionMenu}
 
-          <span className="ml-auto inline-flex shrink-0 items-center gap-1 pt-1 text-[10px] leading-none">
-            <span
+        <div
+          className={`max-w-[72%] px-3.5 py-2 shadow-2xs ${bubbleRadius}`}
+          style={{
+            backgroundColor: isOwn
+              ? "var(--bg-bubble-sent)"
+              : "var(--bg-bubble-received)",
+            color: isOwn ? "var(--text-on-sent)" : "var(--text-primary)",
+          }}
+        >
+          {!isOwn && isGroup && isFirstInGroup && (
+            <p className="mb-0.5 text-xs font-semibold" style={{ color: senderColor }}>
+              {senderName}
+            </p>
+          )}
+
+          {message.reply_to && (
+            <div
+              className="mb-1.5 rounded-lg border-l-3 px-2.5 py-1 text-xs"
               style={{
-                color: isOwn ? "var(--text-on-sent-muted)" : "var(--text-secondary)",
+                backgroundColor: isOwn
+                  ? "rgba(255, 255, 255, 0.16)"
+                  : "rgba(0, 0, 0, 0.06)",
+                borderColor: isOwn ? "#ffffff" : "var(--accent-blue)",
               }}
             >
-              {formatTime(message.created_at)}
+              <p className="font-semibold">{message.reply_to.sender_name}</p>
+              <p className="truncate opacity-85">{message.reply_to.body}</p>
+            </div>
+          )}
+
+          {attachmentSrc && (
+            <div className={message.body ? "mb-2" : "mb-0.5"}>
+              {isImageAttachment ? (
+                <a href={attachmentSrc} target="_blank" rel="noreferrer">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={attachmentSrc}
+                    alt={message.attachment_name || "Image attachment"}
+                    className="max-h-64 rounded-xl object-cover"
+                  />
+                </a>
+              ) : (
+                <a
+                  href={attachmentSrc}
+                  target="_blank"
+                  rel="noreferrer"
+                  download={message.attachment_name || undefined}
+                  className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium underline-offset-2 hover:underline"
+                  style={{
+                    backgroundColor: isOwn
+                      ? "rgba(255, 255, 255, 0.16)"
+                      : "rgba(0, 0, 0, 0.06)",
+                  }}
+                >
+                  <FileText className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{message.attachment_name || "Download file"}</span>
+                </a>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-end gap-x-2.5 gap-y-0.5">
+            {message.body && (
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+                {message.body}
+              </p>
+            )}
+
+            <span className="ml-auto inline-flex shrink-0 items-center gap-1 pt-1 text-[10px] leading-none">
+              {message.expires_at && (
+                <Timer
+                  aria-label="Disappearing message"
+                  className="h-3 w-3"
+                  style={{
+                    color: isOwn ? "var(--text-on-sent-muted)" : "var(--text-secondary)",
+                  }}
+                />
+              )}
+              <span
+                style={{
+                  color: isOwn ? "var(--text-on-sent-muted)" : "var(--text-secondary)",
+                }}
+              >
+                {formatTime(message.created_at)}
+              </span>
+              {isOwn && <MessageTicks status={message.status} onSentBubble />}
             </span>
-            {isOwn && <MessageTicks status={message.status} onSentBubble />}
-          </span>
+          </div>
         </div>
+
+        {!isOwn && actionMenu}
       </div>
 
-      {!isOwn && actionMenu}
+      {groupedReactions.length > 0 && (
+        <div
+          className={`mt-1 flex flex-wrap gap-1 ${
+            !isOwn && isGroup ? "pl-9" : ""
+          }`}
+        >
+          {groupedReactions.map((r) => (
+            <button
+              key={r.emoji}
+              type="button"
+              onClick={() => onReact(message.id, r.emoji)}
+              className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition hover:opacity-85"
+              style={{
+                backgroundColor: r.mine ? "var(--bg-selected)" : "var(--bg-surface)",
+                borderColor: r.mine ? "var(--accent-blue)" : "var(--border-subtle)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <span>{r.emoji}</span>
+              {r.count > 1 && <span className="text-[10px] font-semibold">{r.count}</span>}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

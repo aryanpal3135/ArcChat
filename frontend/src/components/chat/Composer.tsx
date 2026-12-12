@@ -1,16 +1,19 @@
 "use client";
 
-import { KeyboardEvent, useEffect, useRef, useState } from "react";
-import { SendHorizontal, Smile, X } from "lucide-react";
+import { ChangeEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
+import { FileText, Paperclip, SendHorizontal, Smile, X } from "lucide-react";
 
+import { API_BASE_URL, ApiError } from "@/lib/api";
 import { getDisplayName } from "@/lib/format";
-import type { Message } from "@/types";
+import { useChatStore } from "@/store/chatStore";
+import { useUiStore } from "@/store/uiStore";
+import type { AttachmentPayload, Message } from "@/types";
 
 interface ComposerProps {
   conversationId: number;
   replyTo: Message | null;
   onCancelReply: () => void;
-  onSend: (body: string) => void;
+  onSend: (body: string, attachment?: AttachmentPayload | null) => void;
   onTypingChange: (isTyping: boolean) => void;
 }
 
@@ -22,9 +25,16 @@ export function Composer({
   onTypingChange,
 }: ComposerProps) {
   const [text, setText] = useState("");
+  const [attachment, setAttachment] = useState<AttachmentPayload | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+
   const isTypingRef = useRef(false);
   const stopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const uploadAttachment = useChatStore((s) => s.uploadAttachment);
+  const addToast = useUiStore((s) => s.addToast);
 
   function stopTypingNow() {
     if (stopTimerRef.current) {
@@ -37,15 +47,35 @@ export function Composer({
     }
   }
 
-  // Clear draft typing state whenever switching conversations or unmounting
+  // Clear draft typing state & pending attachment whenever switching conversations
   useEffect(() => {
     setText("");
+    setAttachment(null);
     textareaRef.current?.focus();
     return () => {
       stopTypingNow();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId]);
+
+  async function handleFileSelect(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setIsUploading(true);
+    try {
+      const uploaded = await uploadAttachment(file);
+      setAttachment(uploaded);
+    } catch (err) {
+      addToast(
+        err instanceof ApiError ? err.message : "Failed to upload attachment",
+        "error"
+      );
+    } finally {
+      setIsUploading(false);
+    }
+  }
 
   function handleChange(value: string) {
     setText(value);
@@ -72,10 +102,11 @@ export function Composer({
 
   function submitMessage() {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if ((!trimmed && !attachment) || isUploading) return;
     stopTypingNow();
-    onSend(trimmed);
+    onSend(trimmed, attachment);
     setText("");
+    setAttachment(null);
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -121,7 +152,47 @@ export function Composer({
         </div>
       )}
 
+      {attachment && (
+        <div
+          className="mb-2 flex items-center justify-between rounded-xl border px-3 py-2 text-xs"
+          style={{
+            backgroundColor: "var(--bg-sidebar)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            {attachment.attachment_type.startsWith("image/") ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`${API_BASE_URL}${attachment.attachment_url}`}
+                alt={attachment.attachment_name}
+                className="h-10 w-10 rounded-lg object-cover"
+              />
+            ) : (
+              <FileText className="h-5 w-5 shrink-0" style={{ color: "var(--accent-blue)" }} />
+            )}
+            <span className="truncate font-medium">{attachment.attachment_name}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAttachment(null)}
+            aria-label="Remove attachment"
+            className="ml-2 rounded-full p-1 hover:opacity-75"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       <div className="flex items-end gap-2.5">
+        <input
+          ref={fileInputRef}
+          type="file"
+          className="hidden"
+          onChange={(e) => void handleFileSelect(e)}
+        />
+
         <div
           className="flex flex-1 items-end gap-2 rounded-3xl px-4 py-2"
           style={{ backgroundColor: "var(--bg-input)" }}
@@ -137,16 +208,27 @@ export function Composer({
             onChange={(e) => handleChange(e.target.value)}
             onKeyDown={handleKeyDown}
             onBlur={stopTypingNow}
-            placeholder="Message"
+            placeholder={isUploading ? "Uploading..." : "Message"}
             className="max-h-32 flex-1 resize-none bg-transparent py-0.5 text-sm leading-6 outline-none"
             style={{ color: "var(--text-primary)" }}
           />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isUploading}
+            title="Attach image or file"
+            aria-label="Attach image or file"
+            className="mb-1 shrink-0 transition hover:opacity-80 disabled:opacity-40"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <Paperclip className="h-4.5 w-4.5" />
+          </button>
         </div>
 
         <button
           type="button"
           onClick={submitMessage}
-          disabled={!text.trim()}
+          disabled={(!text.trim() && !attachment) || isUploading}
           aria-label="Send message"
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition disabled:cursor-not-allowed disabled:opacity-40"
           style={{ backgroundColor: "var(--accent-blue)" }}

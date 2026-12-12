@@ -74,6 +74,7 @@ def _load_system_message_out(db: Session, message_id: int) -> MessageOut:
         .options(
             joinedload(Message.sender),
             selectinload(Message.receipts),
+            selectinload(Message.reactions),
             joinedload(Message.reply_to).joinedload(Message.sender),
         )
         .where(Message.id == message_id)
@@ -268,6 +269,40 @@ def add_members(
     return my_out, member_updates, sys_msg_out
 
 
+def set_disappearing_timer(
+    db: Session,
+    current_user: User,
+    conversation_id: int,
+    seconds: int | None,
+) -> tuple[ConversationOut, dict[int, dict], MessageOut]:
+    """Configure disappearing message timer for a direct or group conversation."""
+    conv, my_member = require_active_member(db, conversation_id, current_user.id)
+    if conv.type == "group" and my_member.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only group admins can change disappearing messages",
+        )
+
+    conv.disappearing_seconds = seconds
+    if seconds is None:
+        body = f"{_user_label(current_user)} turned off disappearing messages"
+    elif seconds < 60:
+        body = f"{_user_label(current_user)} set disappearing messages to {seconds}s"
+    elif seconds < 3600:
+        body = f"{_user_label(current_user)} set disappearing messages to {seconds // 60}m"
+    else:
+        body = f"{_user_label(current_user)} set disappearing messages to {seconds // 3600}h"
+
+    sys_msg = _insert_system_message(db, conv, body)
+    db.commit()
+
+    full_conv = _load_conversation_full(db, conv.id)
+    my_out = build_conversation_out(db, full_conv, current_user.id, my_member)
+    member_updates = _build_per_member_conversation_updates(db, conv.id)
+    sys_msg_out = _load_system_message_out(db, sys_msg.id)
+    return my_out, member_updates, sys_msg_out
+
+
 def remove_or_leave_member(
     db: Session,
     current_user: User,
@@ -391,6 +426,40 @@ def update_member_role(
         else f"{_user_label(current_user)} removed admin from {_user_label(target_member.user)}"
     )
     sys_msg = _insert_system_message(db, conv, action_text)
+    db.commit()
+
+    full_conv = _load_conversation_full(db, conv.id)
+    my_out = build_conversation_out(db, full_conv, current_user.id, my_member)
+    member_updates = _build_per_member_conversation_updates(db, conv.id)
+    sys_msg_out = _load_system_message_out(db, sys_msg.id)
+    return my_out, member_updates, sys_msg_out
+
+
+def set_disappearing_timer(
+    db: Session,
+    current_user: User,
+    conversation_id: int,
+    seconds: int | None,
+) -> tuple[ConversationOut, dict[int, dict], MessageOut]:
+    """Configure disappearing message timer for a direct or group conversation."""
+    conv, my_member = require_active_member(db, conversation_id, current_user.id)
+    if conv.type == "group" and my_member.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only group admins can change disappearing messages",
+        )
+
+    conv.disappearing_seconds = seconds
+    if seconds is None:
+        body = f"{_user_label(current_user)} turned off disappearing messages"
+    elif seconds < 60:
+        body = f"{_user_label(current_user)} set disappearing messages to {seconds}s"
+    elif seconds < 3600:
+        body = f"{_user_label(current_user)} set disappearing messages to {seconds // 60}m"
+    else:
+        body = f"{_user_label(current_user)} set disappearing messages to {seconds // 3600}h"
+
+    sys_msg = _insert_system_message(db, conv, body)
     db.commit()
 
     full_conv = _load_conversation_full(db, conv.id)

@@ -1,10 +1,12 @@
+from datetime import timedelta
+
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.security import utc_now
 from app.models.conversation import Conversation, ConversationMember
-from app.models.message import Message, MessageReceipt
+from app.models.message import Message, MessageReaction, MessageReceipt
 from app.models.user import User
 from app.schemas.message import MessageOut, SyncOut
 from app.services.conversation_service import (
@@ -20,6 +22,7 @@ def _load_message_full(db: Session, message_id: int) -> Message:
         .options(
             joinedload(Message.sender),
             selectinload(Message.receipts),
+            selectinload(Message.reactions),
             joinedload(Message.reply_to).joinedload(Message.sender),
         )
         .where(Message.id == message_id)
@@ -80,17 +83,21 @@ def send_message(
     client_id: str,
     body: str,
     reply_to_id: int | None = None,
+    attachment_url: str | None = None,
+    attachment_name: str | None = None,
+    attachment_type: str | None = None,
 ) -> tuple[MessageOut, list[int], bool]:
-    """Save a text message idempotently (by sender_id + client_id) and create receipts.
+    """Save a text/attachment message idempotently (by sender_id + client_id).
 
     Returns (serialized_message, active_member_ids, already_existed).
     """
     cleaned_client_id = client_id.strip()
     cleaned_body = body.strip()
+    cleaned_att_url = attachment_url.strip() if attachment_url else None
     if not cleaned_client_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="client_id is required")
-    if not cleaned_body:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message body cannot be empty")
+    if not cleaned_body and not cleaned_att_url:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message body or attachment is required")
 
     conversation, membership = require_active_member(db, conversation_id, sender.id)
     active_member_ids = get_active_member_ids(db, conversation_id)
@@ -115,13 +122,22 @@ def send_message(
             )
 
     now = utc_now()
+    expires_at = (
+        now + timedelta(seconds=conversation.disappearing_seconds)
+        if conversation.disappearing_seconds
+        else None
+    )
     message = Message(
         conversation_id=conversation_id,
         sender_id=sender.id,
         client_id=cleaned_client_id,
         type="text",
         body=cleaned_body,
+        attachment_url=cleaned_att_url,
+        attachment_name=attachment_name,
+        attachment_type=attachment_type,
         reply_to_id=reply_to_id,
+        expires_at=expires_at,
         created_at=now,
     )
     db.add(message)
@@ -285,16 +301,19 @@ def sync_after_message(
     if not conv_ids:
         return SyncOut(messages=[], latest_message_id=after_message_id, has_more=False)
 
+    now = utc_now()
     stmt = (
         select(Message)
         .options(
             joinedload(Message.sender),
             selectinload(Message.receipts),
+            selectinload(Message.reactions),
             joinedload(Message.reply_to).joinedload(Message.sender),
         )
         .where(
             Message.conversation_id.in_(conv_ids),
             Message.id > after_message_id,
+            or_(Message.expires_at.is_(None), Message.expires_at > now),
         )
         .order_by(Message.id.asc())
         .limit(limit + 1)
@@ -309,3 +328,48 @@ def sync_after_message(
         latest_message_id=latest_id,
         has_more=has_more,
     )
+
+
+def toggle_reaction(
+    db: Session,
+    user_id: int,
+    message_id: int,
+    emoji: str,
+) -> tuple[int, list[dict], list[int]]:
+    """Add, change, or remove a user's emoji reaction on a message."""
+    cleaned_emoji = emoji.strip()
+    if not cleaned_emoji or len(cleaned_emoji) > 16:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid emoji")
+
+    message = db.get(Message, message_id)
+    if message is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+
+    require_active_member(db, message.conversation_id, user_id)
+
+    existing = db.scalar(
+        select(MessageReaction).where(
+            MessageReaction.message_id == message_id,
+            MessageReaction.user_id == user_id,
+        )
+    )
+    if existing is not None:
+        if existing.emoji == cleaned_emoji:
+            db.delete(existing)
+        else:
+            existing.emoji = cleaned_emoji
+    else:
+        db.add(MessageReaction(message_id=message_id, user_id=user_id, emoji=cleaned_emoji))
+
+    db.commit()
+
+    reactions = list(
+        db.scalars(
+            select(MessageReaction)
+            .where(MessageReaction.message_id == message_id)
+            .order_by(MessageReaction.id.asc())
+        ).all()
+    )
+    reactions_payload = [{"user_id": r.user_id, "emoji": r.emoji} for r in reactions]
+    member_ids = get_active_member_ids(db, message.conversation_id)
+    return message.conversation_id, reactions_payload, member_ids

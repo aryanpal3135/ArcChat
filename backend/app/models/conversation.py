@@ -18,6 +18,7 @@ class Conversation(Base):
     direct_key: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    disappearing_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_by: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
     # use_alter=True breaks the circular dependency between conversations and messages during table creation
     last_message_id: Mapped[int | None] = mapped_column(

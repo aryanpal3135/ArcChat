@@ -29,6 +29,9 @@ class Message(Base):
     client_id: Mapped[str] = mapped_column(String(64), nullable=False)
     type: Mapped[str] = mapped_column(String(16), nullable=False, default="text")  # 'text' or 'system'
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    attachment_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    attachment_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    attachment_type: Mapped[str | None] = mapped_column(String(120), nullable=True)
     reply_to_id: Mapped[int | None] = mapped_column(
         Integer,
         ForeignKey("messages.id", ondelete="SET NULL"),
@@ -41,6 +44,7 @@ class Message(Base):
     sender = relationship("User", foreign_keys=[sender_id])
     reply_to = relationship("Message", remote_side=[id], foreign_keys=[reply_to_id])
     receipts = relationship("MessageReceipt", back_populates="message", cascade="all, delete-orphan")
+    reactions = relationship("MessageReaction", back_populates="message", cascade="all, delete-orphan")
 
 
 class MessageReceipt(Base):
@@ -62,4 +66,26 @@ class MessageReceipt(Base):
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     message = relationship("Message", back_populates="receipts")
+    user = relationship("User", foreign_keys=[user_id])
+
+
+class MessageReaction(Base):
+    """Stores one emoji reaction per user per message."""
+
+    __tablename__ = "message_reactions"
+    __table_args__ = (
+        UniqueConstraint("message_id", "user_id", name="uq_message_reactions_msg_user"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("messages.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    emoji: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    message = relationship("Message", back_populates="reactions")
     user = relationship("User", foreign_keys=[user_id])

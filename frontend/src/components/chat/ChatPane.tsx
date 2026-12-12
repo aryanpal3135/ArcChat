@@ -33,6 +33,8 @@ export function ChatPane() {
   const loadMessages = useChatStore((s) => s.loadMessages);
   const loadOlderMessages = useChatStore((s) => s.loadOlderMessages);
   const sendMessage = useChatStore((s) => s.sendMessage);
+  const toggleReaction = useChatStore((s) => s.toggleReaction);
+  const pruneExpiredMessages = useChatStore((s) => s.pruneExpiredMessages);
   const markConversationRead = useChatStore((s) => s.markConversationRead);
   const sendTyping = useChatStore((s) => s.sendTyping);
 
@@ -115,6 +117,16 @@ export function ChatPane() {
     };
   }, [activeConversationId, flushReadReceipt]);
 
+  // Periodically prune disappeared messages while any ephemeral message is visible
+  const hasExpiringMessages = messages.some((m) => Boolean(m.expires_at));
+  useEffect(() => {
+    if (!hasExpiringMessages) return;
+    const interval = setInterval(() => {
+      pruneExpiredMessages();
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [hasExpiringMessages, pruneExpiredMessages]);
+
   if (!user || !activeConversation) {
     return (
       <section
@@ -187,14 +199,15 @@ export function ChatPane() {
         typingUserIds={typingUserIds}
         onLoadOlder={() => void loadOlderMessages(activeConversation.id)}
         onReply={(msg) => setReplyingTo(msg)}
+        onReact={(msgId, emoji) => toggleReaction(msgId, emoji)}
       />
 
       <Composer
         conversationId={activeConversation.id}
         replyTo={replyingTo}
         onCancelReply={() => setReplyingTo(null)}
-        onSend={(body) => {
-          sendMessage(activeConversation.id, body, user, replyingTo);
+        onSend={(body, attachment) => {
+          sendMessage(activeConversation.id, body, user, replyingTo, attachment);
           setReplyingTo(null);
         }}
         onTypingChange={(isTyping) => sendTyping(activeConversation.id, isTyping)}

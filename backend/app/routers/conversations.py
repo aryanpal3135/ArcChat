@@ -8,6 +8,7 @@ from app.schemas.conversation import (
     ConversationOut,
     ConversationUpdateIn,
     DirectConversationIn,
+    DisappearingTimerIn,
     GroupCreateIn,
     GroupMemberRoleIn,
     GroupMembersAddIn,
@@ -80,6 +81,21 @@ async def create_group_conversation(
     return my_out
 
 
+@router.patch("/{conversation_id}/disappearing", response_model=ConversationOut)
+async def set_disappearing_timer(
+    conversation_id: int,
+    payload: DisappearingTimerIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Set or disable disappearing messages timer for a conversation."""
+    my_out, member_updates, sys_msg_out = group_service.set_disappearing_timer(
+        db, current_user, conversation_id, payload.seconds
+    )
+    await _broadcast_group_update(member_updates, sys_msg_out=sys_msg_out)
+    return my_out
+
+
 @router.patch("/{conversation_id}", response_model=ConversationOut)
 async def update_group_conversation(
     conversation_id: int,
@@ -95,6 +111,21 @@ async def update_group_conversation(
     return my_out
 
 
+@router.patch("/{conversation_id}/disappearing", response_model=ConversationOut)
+async def set_disappearing_timer(
+    conversation_id: int,
+    payload: DisappearingTimerIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Set or disable disappearing messages timer for a conversation."""
+    my_out, member_updates, sys_msg_out = group_service.set_disappearing_timer(
+        db, current_user, conversation_id, payload.seconds
+    )
+    await _broadcast_group_update(member_updates, sys_msg_out=sys_msg_out)
+    return my_out
+
+
 @router.post("/{conversation_id}/members", response_model=ConversationOut)
 async def add_group_members(
     conversation_id: int,
@@ -105,6 +136,21 @@ async def add_group_members(
     """Add members to a group (admin only)."""
     my_out, member_updates, sys_msg_out = group_service.add_members(
         db, current_user, conversation_id, payload.user_ids
+    )
+    await _broadcast_group_update(member_updates, sys_msg_out=sys_msg_out)
+    return my_out
+
+
+@router.patch("/{conversation_id}/disappearing", response_model=ConversationOut)
+async def set_disappearing_timer(
+    conversation_id: int,
+    payload: DisappearingTimerIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Set or disable disappearing messages timer for a conversation."""
+    my_out, member_updates, sys_msg_out = group_service.set_disappearing_timer(
+        db, current_user, conversation_id, payload.seconds
     )
     await _broadcast_group_update(member_updates, sys_msg_out=sys_msg_out)
     return my_out
@@ -141,6 +187,21 @@ async def update_group_member_role(
     """Promote or demote a group member's role (admin only)."""
     my_out, member_updates, sys_msg_out = group_service.update_member_role(
         db, current_user, conversation_id, user_id, payload.role
+    )
+    await _broadcast_group_update(member_updates, sys_msg_out=sys_msg_out)
+    return my_out
+
+
+@router.patch("/{conversation_id}/disappearing", response_model=ConversationOut)
+async def set_disappearing_timer(
+    conversation_id: int,
+    payload: DisappearingTimerIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Set or disable disappearing messages timer for a conversation."""
+    my_out, member_updates, sys_msg_out = group_service.set_disappearing_timer(
+        db, current_user, conversation_id, payload.seconds
     )
     await _broadcast_group_update(member_updates, sys_msg_out=sys_msg_out)
     return my_out

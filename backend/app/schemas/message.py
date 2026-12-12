@@ -27,6 +27,13 @@ class ReplyPreviewOut(BaseModel):
     body: str
 
 
+class MessageReactionOut(BaseModel):
+    """Single emoji reaction on a message."""
+
+    user_id: int
+    emoji: str
+
+
 class MessageOut(BaseModel):
     """Message serialized for REST history and conversation previews."""
 
@@ -36,12 +43,16 @@ class MessageOut(BaseModel):
     client_id: str
     type: str
     body: str
+    attachment_url: str | None = None
+    attachment_name: str | None = None
+    attachment_type: str | None = None
     reply_to_id: int | None = None
     reply_to: ReplyPreviewOut | None = None
     expires_at: datetime | None = None
     created_at: datetime
     status: str = "sent"
     sender: UserBriefOut | None = None
+    reactions: list[MessageReactionOut] = []
 
 
 class MessagePageOut(BaseModel):

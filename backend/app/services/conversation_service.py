@@ -1,12 +1,21 @@
+from datetime import timezone
+
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from app.core.security import utc_now
 from app.models.conversation import Conversation, ConversationMember
 from app.models.message import Message
 from app.models.user import User
 from app.schemas.conversation import ConversationMemberOut, ConversationOut
-from app.schemas.message import MessageOut, MessagePageOut, ReplyPreviewOut, UserBriefOut
+from app.schemas.message import (
+    MessageOut,
+    MessagePageOut,
+    MessageReactionOut,
+    ReplyPreviewOut,
+    UserBriefOut,
+)
 
 
 def _user_label(user: User | None) -> str:
@@ -35,16 +44,33 @@ def compute_message_status(message: Message) -> str:
     return "sent"
 
 
+def _is_message_expired(message: Message, now=None) -> bool:
+    if message.expires_at is None:
+        return False
+    current = now or utc_now()
+    exp = (
+        message.expires_at
+        if message.expires_at.tzinfo is not None
+        else message.expires_at.replace(tzinfo=timezone.utc)
+    )
+    return exp <= current
+
+
 def serialize_message(message: Message) -> MessageOut:
-    """Convert an ORM Message (with sender, receipts, reply_to loaded) to MessageOut."""
+    """Convert an ORM Message (with sender, receipts, reactions, reply_to loaded) to MessageOut."""
     reply_preview = None
     if message.reply_to is not None:
         reply_preview = ReplyPreviewOut(
             id=message.reply_to.id,
             sender_id=message.reply_to.sender_id,
             sender_name=_user_label(message.reply_to.sender),
-            body=message.reply_to.body,
+            body=message.reply_to.body or message.reply_to.attachment_name or "Attachment",
         )
+
+    reactions_out = [
+        MessageReactionOut(user_id=r.user_id, emoji=r.emoji)
+        for r in sorted(message.reactions, key=lambda item: item.id)
+    ]
 
     return MessageOut(
         id=message.id,
@@ -53,12 +79,16 @@ def serialize_message(message: Message) -> MessageOut:
         client_id=message.client_id,
         type=message.type,
         body=message.body,
+        attachment_url=message.attachment_url,
+        attachment_name=message.attachment_name,
+        attachment_type=message.attachment_type,
         reply_to_id=message.reply_to_id,
         reply_to=reply_preview,
         expires_at=message.expires_at,
         created_at=message.created_at,
         status=compute_message_status(message),
         sender=UserBriefOut.model_validate(message.sender) if message.sender else None,
+        reactions=reactions_out,
     )
 
 
@@ -91,11 +121,13 @@ def require_active_member(
 
 
 def compute_unread_count(db: Session, conversation_id: int, membership: ConversationMember) -> int:
-    """Count non-system messages sent by others after this member's last_read_message_id."""
+    """Count active non-system messages sent by others after last_read_message_id."""
+    now = utc_now()
     filters = [
         Message.conversation_id == conversation_id,
         Message.sender_id.is_not(None),
         Message.sender_id != membership.user_id,
+        or_(Message.expires_at.is_(None), Message.expires_at > now),
     ]
     if membership.last_read_message_id is not None:
         filters.append(Message.id > membership.last_read_message_id)
@@ -111,6 +143,8 @@ def _load_conversation_full(db: Session, conversation_id: int) -> Conversation:
             selectinload(Conversation.members).joinedload(ConversationMember.user),
             joinedload(Conversation.last_message).joinedload(Message.sender),
             joinedload(Conversation.last_message).selectinload(Message.receipts),
+            joinedload(Conversation.last_message).selectinload(Message.reactions),
+            joinedload(Conversation.last_message).selectinload(Message.reactions),
             joinedload(Conversation.last_message)
             .joinedload(Message.reply_to)
             .joinedload(Message.sender),
@@ -140,6 +174,7 @@ def build_conversation_out(
     last_message_out = (
         serialize_message(conversation.last_message)
         if conversation.last_message is not None
+        and not _is_message_expired(conversation.last_message)
         else None
     )
 
@@ -162,6 +197,7 @@ def build_conversation_out(
         direct_key=conversation.direct_key,
         name=conversation.name,
         avatar_url=conversation.avatar_url,
+        disappearing_seconds=conversation.disappearing_seconds,
         created_by=conversation.created_by,
         last_message_id=conversation.last_message_id,
         last_activity_at=conversation.last_activity_at,
@@ -185,6 +221,7 @@ def list_conversations(db: Session, current_user: User) -> list[ConversationOut]
             selectinload(Conversation.members).joinedload(ConversationMember.user),
             joinedload(Conversation.last_message).joinedload(Message.sender),
             joinedload(Conversation.last_message).selectinload(Message.receipts),
+            joinedload(Conversation.last_message).selectinload(Message.reactions),
             joinedload(Conversation.last_message)
             .joinedload(Message.reply_to)
             .joinedload(Message.sender),
@@ -278,17 +315,22 @@ def get_conversation_messages(
     before_id: int | None,
     limit: int,
 ) -> MessagePageOut:
-    """Return messages in chronological order, paginating backward with before_id."""
+    """Return non-expired messages in chronological order, paginating with before_id."""
     require_active_member(db, conversation_id, current_user.id)
+    now = utc_now()
 
     stmt = (
         select(Message)
         .options(
             joinedload(Message.sender),
             selectinload(Message.receipts),
+            selectinload(Message.reactions),
             joinedload(Message.reply_to).joinedload(Message.sender),
         )
-        .where(Message.conversation_id == conversation_id)
+        .where(
+            Message.conversation_id == conversation_id,
+            or_(Message.expires_at.is_(None), Message.expires_at > now),
+        )
     )
     if before_id is not None:
         stmt = stmt.where(Message.id < before_id)

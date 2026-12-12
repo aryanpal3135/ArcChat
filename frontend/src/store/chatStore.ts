@@ -1,8 +1,15 @@
 import { create } from "zustand";
 
-import { contactsApi, conversationsApi, syncApi, usersApi } from "@/lib/api";
+import {
+  contactsApi,
+  conversationsApi,
+  syncApi,
+  uploadsApi,
+  usersApi,
+} from "@/lib/api";
 import { signalSocket } from "@/lib/socket";
 import type {
+  AttachmentPayload,
   Contact,
   Conversation,
   Message,
@@ -73,12 +80,17 @@ interface ChatState {
   setActiveConversation: (conversationId: number | null) => void;
   loadMessages: (conversationId: number) => Promise<void>;
   loadOlderMessages: (conversationId: number) => Promise<void>;
+  uploadAttachment: (file: File) => Promise<AttachmentPayload>;
   sendMessage: (
     conversationId: number,
     body: string,
     currentUser: User,
-    replyTo?: Message | null
+    replyTo?: Message | null,
+    attachment?: AttachmentPayload | null
   ) => void;
+  toggleReaction: (messageId: number, emoji: string) => void;
+  setDisappearingTimer: (conversationId: number, seconds: number | null) => Promise<Conversation>;
+  pruneExpiredMessages: () => void;
   markConversationRead: (conversationId: number, upToMessageId?: number) => Promise<void>;
   sendTyping: (conversationId: number, isTyping: boolean) => void;
   syncMissedMessages: () => Promise<void>;
@@ -339,9 +351,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  sendMessage: (conversationId, body, currentUser, replyTo = null) => {
+  uploadAttachment: async (file) => {
+    return await uploadsApi.upload(file);
+  },
+
+  sendMessage: (conversationId, body, currentUser, replyTo = null, attachment = null) => {
     const trimmed = body.trim();
-    if (!trimmed) return;
+    if (!trimmed && !attachment) return;
 
     const clientId =
       typeof crypto !== "undefined" && crypto.randomUUID
@@ -349,6 +365,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         : `cli-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     const nowIso = new Date().toISOString();
+    const convSeconds = get().conversations[conversationId]?.disappearing_seconds ?? null;
+    const optimisticExpiresAt = convSeconds
+      ? new Date(Date.now() + convSeconds * 1000).toISOString()
+      : null;
+
     const optimisticMsg: Message = {
       id: -Date.now(),
       conversation_id: conversationId,
@@ -356,16 +377,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
       client_id: clientId,
       type: "text",
       body: trimmed,
+      attachment_url: attachment?.attachment_url ?? null,
+      attachment_name: attachment?.attachment_name ?? null,
+      attachment_type: attachment?.attachment_type ?? null,
       reply_to_id: replyTo ? replyTo.id : null,
       reply_to: replyTo
         ? {
             id: replyTo.id,
             sender_id: replyTo.sender_id,
             sender_name: replyTo.sender?.display_name || "Message",
-            body: replyTo.body,
+            body: replyTo.body || replyTo.attachment_name || "Attachment",
           }
         : null,
-      expires_at: null,
+      expires_at: optimisticExpiresAt,
       created_at: nowIso,
       status: "sending",
       sender: {
@@ -378,6 +402,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         is_online: true,
         last_seen_at: currentUser.last_seen_at,
       },
+      reactions: [],
       isOptimistic: true,
     };
 
@@ -407,6 +432,55 @@ export const useChatStore = create<ChatState>((set, get) => ({
       client_id: clientId,
       body: trimmed,
       reply_to_id: replyTo ? replyTo.id : null,
+      attachment_url: attachment?.attachment_url ?? null,
+      attachment_name: attachment?.attachment_name ?? null,
+      attachment_type: attachment?.attachment_type ?? null,
+    });
+  },
+
+  toggleReaction: (messageId, emoji) => {
+    signalSocket.send("message.reaction", { message_id: messageId, emoji });
+  },
+
+  setDisappearingTimer: async (conversationId, seconds) => {
+    const updated = await conversationsApi.setDisappearingTimer(conversationId, seconds);
+    get().upsertConversation(updated);
+    return updated;
+  },
+
+  pruneExpiredMessages: () => {
+    const now = Date.now();
+    set((state) => {
+      let changed = false;
+      const nextMessages = { ...state.messagesByConversation };
+      for (const [cidStr, list] of Object.entries(nextMessages)) {
+        const filtered = list.filter(
+          (m) => !m.expires_at || new Date(m.expires_at).getTime() > now
+        );
+        if (filtered.length !== list.length) {
+          nextMessages[Number(cidStr)] = filtered;
+          changed = true;
+        }
+      }
+
+      const nextConvs = { ...state.conversations };
+      for (const [cidStr, conv] of Object.entries(nextConvs)) {
+        if (
+          conv.last_message?.expires_at &&
+          new Date(conv.last_message.expires_at).getTime() <= now
+        ) {
+          const remaining = nextMessages[Number(cidStr)] ?? [];
+          nextConvs[Number(cidStr)] = {
+            ...conv,
+            last_message: remaining[remaining.length - 1] ?? null,
+          };
+          changed = true;
+        }
+      }
+
+      return changed
+        ? { messagesByConversation: nextMessages, conversations: nextConvs }
+        : state;
     });
   },
 
@@ -491,7 +565,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   handleSocketEvent: (event, currentUserId) => {
     if (event.type === "message.ack") {
-      const { client_id, message_id, conversation_id, status, created_at } = event.data;
+      const { client_id, message_id, conversation_id, status, created_at, expires_at } = event.data;
       set((state) => {
         const list = state.messagesByConversation[conversation_id] ?? [];
         const updatedList = list.map((msg) =>
@@ -500,6 +574,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 ...msg,
                 id: message_id,
                 created_at,
+                expires_at: expires_at ?? msg.expires_at,
                 status: maxStatus(msg.status, status),
                 isOptimistic: false,
               }
@@ -516,6 +591,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ...conv.last_message,
               id: message_id,
               created_at,
+              expires_at: expires_at ?? conv.last_message.expires_at,
               status: maxStatus(conv.last_message.status, status),
               isOptimistic: false,
             },
@@ -673,6 +749,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
             [user_id]: { is_online, last_seen_at },
           },
           conversations: nextConvs,
+        };
+      });
+      return;
+    }
+
+    if (event.type === "message.reaction") {
+      const { message_id, conversation_id, reactions } = event.data;
+      set((state) => {
+        const list = state.messagesByConversation[conversation_id] ?? [];
+        return {
+          messagesByConversation: {
+            ...state.messagesByConversation,
+            [conversation_id]: list.map((m) =>
+              m.id === message_id ? { ...m, reactions } : m
+            ),
+          },
         };
       });
       return;

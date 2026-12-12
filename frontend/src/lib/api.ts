@@ -1,4 +1,5 @@
 import type {
+  AttachmentPayload,
   AuthResponse,
   Contact,
   Conversation,
@@ -7,7 +8,8 @@ import type {
   User,
 } from "@/types";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
 const TOKEN_STORAGE_KEY = "signal_auth_token";
 
 export class ApiError extends Error {
@@ -42,7 +44,7 @@ async function apiFetch<T>(
   const token = tokenOverride !== undefined ? tokenOverride : getSavedToken();
   const headers = new Headers(options.headers);
 
-  if (options.body && !headers.has("Content-Type")) {
+  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   if (token) {
@@ -176,6 +178,12 @@ export const conversationsApi = {
       }
     );
   },
+  setDisappearingTimer(conversationId: number, seconds: number | null) {
+    return apiFetch<Conversation>(`/conversations/${conversationId}/disappearing`, {
+      method: "PATCH",
+      body: JSON.stringify({ seconds }),
+    });
+  },
   getDetail(conversationId: number) {
     return apiFetch<Conversation>(`/conversations/${conversationId}`);
   },
@@ -202,5 +210,16 @@ export const conversationsApi = {
 export const syncApi = {
   syncAfter(afterMessageId: number) {
     return apiFetch<SyncResponse>(`/sync?after_message_id=${afterMessageId}`);
+  },
+};
+
+export const uploadsApi = {
+  upload(file: File) {
+    const formData = new FormData();
+    formData.append("file", file);
+    return apiFetch<AttachmentPayload>("/uploads", {
+      method: "POST",
+      body: formData,
+    });
   },
 };
