@@ -91,6 +91,9 @@ interface ChatState {
     attachment?: AttachmentPayload | null
   ) => void;
   toggleReaction: (messageId: number, emoji: string) => void;
+  editMessage: (messageId: number, body: string) => void;
+  deleteMessage: (messageId: number, forEveryone: boolean) => void;
+  pinMessage: (conversationId: number, messageId: number | null) => Promise<Conversation>;
   setDisappearingTimer: (conversationId: number, seconds: number | null) => Promise<Conversation>;
   pruneExpiredMessages: () => void;
   markConversationRead: (conversationId: number, upToMessageId?: number) => Promise<void>;
@@ -392,6 +395,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           }
         : null,
       expires_at: optimisticExpiresAt,
+      edited_at: null,
+      is_deleted: false,
       created_at: nowIso,
       status: "sending",
       sender: {
@@ -442,6 +447,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   toggleReaction: (messageId, emoji) => {
     signalSocket.send("message.reaction", { message_id: messageId, emoji });
+  },
+
+  editMessage: (messageId, body) => {
+    const trimmed = body.trim();
+    if (!trimmed) return;
+    signalSocket.send("message.edit", { message_id: messageId, body: trimmed });
+  },
+
+  deleteMessage: (messageId, forEveryone) => {
+    signalSocket.send("message.delete", {
+      message_id: messageId,
+      for_everyone: forEveryone,
+    });
+  },
+
+  pinMessage: async (conversationId, messageId) => {
+    const updated = await conversationsApi.pinMessage(conversationId, messageId);
+    get().upsertConversation(updated);
+    return updated;
   },
 
   setDisappearingTimer: async (conversationId, seconds) => {
@@ -767,6 +791,91 @@ export const useChatStore = create<ChatState>((set, get) => ({
               m.id === message_id ? { ...m, reactions } : m
             ),
           },
+        };
+      });
+      return;
+    }
+
+    if (event.type === "message.updated") {
+      const updated = event.data.message;
+      const cid = updated.conversation_id;
+      set((state) => {
+        const list = state.messagesByConversation[cid] ?? [];
+        const conv = state.conversations[cid];
+        const nextConvs = { ...state.conversations };
+        if (conv) {
+          nextConvs[cid] = {
+            ...conv,
+            last_message:
+              conv.last_message?.id === updated.id ? updated : conv.last_message,
+            pinned_message:
+              conv.pinned_message?.id === updated.id ? updated : conv.pinned_message,
+          };
+        }
+        return {
+          messagesByConversation: {
+            ...state.messagesByConversation,
+            [cid]: list.map((m) => (m.id === updated.id ? updated : m)),
+          },
+          conversations: nextConvs,
+        };
+      });
+      return;
+    }
+
+    if (event.type === "message.deleted") {
+      const { message_id, conversation_id, for_everyone } = event.data;
+      set((state) => {
+        const list = state.messagesByConversation[conversation_id] ?? [];
+        const nextList = for_everyone
+          ? list.map((m) =>
+              m.id === message_id
+                ? {
+                    ...m,
+                    is_deleted: true,
+                    body: "This message was deleted",
+                    attachment_url: null,
+                    attachment_name: null,
+                    attachment_type: null,
+                    reply_to_id: null,
+                    reply_to: null,
+                    reactions: [],
+                  }
+                : m
+            )
+          : list.filter((m) => m.id !== message_id);
+
+        const nextConvs = { ...state.conversations };
+        const conv = nextConvs[conversation_id];
+        if (conv) {
+          let nextLast = conv.last_message;
+          if (conv.last_message?.id === message_id) {
+            nextLast = for_everyone
+              ? {
+                  ...conv.last_message,
+                  is_deleted: true,
+                  body: "This message was deleted",
+                  attachment_url: null,
+                  attachment_name: null,
+                  attachment_type: null,
+                }
+              : (nextList[nextList.length - 1] ?? null);
+          }
+          const clearPinned = conv.pinned_message_id === message_id;
+          nextConvs[conversation_id] = {
+            ...conv,
+            last_message: nextLast,
+            pinned_message_id: clearPinned ? null : conv.pinned_message_id,
+            pinned_message: clearPinned ? null : conv.pinned_message,
+          };
+        }
+
+        return {
+          messagesByConversation: {
+            ...state.messagesByConversation,
+            [conversation_id]: nextList,
+          },
+          conversations: nextConvs,
         };
       });
       return;

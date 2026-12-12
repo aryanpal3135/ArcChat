@@ -7,6 +7,7 @@ import { ChatPane } from "@/components/chat/ChatPane";
 import { AppRail } from "@/components/common/AppRail";
 import { AddContactModal } from "@/components/modals/AddContactModal";
 import { ComingSoonModal } from "@/components/modals/ComingSoonModal";
+import { DeleteMessageModal } from "@/components/modals/DeleteMessageModal";
 import { DisappearingModal } from "@/components/modals/DisappearingModal";
 import { EncryptionInfoModal } from "@/components/modals/EncryptionInfoModal";
 import { ForwardModal } from "@/components/modals/ForwardModal";
@@ -99,6 +100,7 @@ export default function ChatsPage() {
       {activeModal === "encryption-info" && <EncryptionInfoModal />}
       {activeModal === "message-info" && <MessageInfoModal />}
       {activeModal === "forward-message" && <ForwardModal />}
+      {activeModal === "delete-message" && <DeleteMessageModal />}
       {activeModal === "disappearing-messages" && <DisappearingModal />}
 
       {toasts.length > 0 && (

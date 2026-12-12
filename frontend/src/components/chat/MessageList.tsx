@@ -39,6 +39,8 @@ interface MessageListProps {
   typingUserIds: number[];
   onLoadOlder: () => void;
   onReply: (message: Message) => void;
+  onEdit: (message: Message) => void;
+  onPin: (messageId: number | null) => void;
   onReact: (messageId: number, emoji: string) => void;
 }
 
@@ -52,6 +54,8 @@ export function MessageList({
   typingUserIds,
   onLoadOlder,
   onReply,
+  onEdit,
+  onPin,
   onReact,
 }: MessageListProps) {
   const conversationId = conversation.id;
@@ -250,7 +254,10 @@ export function MessageList({
                   isGroup={isGroup}
                   isFirstInGroup={isFirstInGroup}
                   isLastInGroup={isLastInGroup}
+                  isPinned={conversation.pinned_message_id === msg.id}
                   onReply={onReply}
+                  onEdit={onEdit}
+                  onPin={onPin}
                   onReact={onReact}
                 />
               </div>

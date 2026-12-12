@@ -184,6 +184,12 @@ export const conversationsApi = {
       body: JSON.stringify({ seconds }),
     });
   },
+  pinMessage(conversationId: number, messageId: number | null) {
+    return apiFetch<Conversation>(`/conversations/${conversationId}/pin`, {
+      method: "PATCH",
+      body: JSON.stringify({ message_id: messageId }),
+    });
+  },
   getDetail(conversationId: number) {
     return apiFetch<Conversation>(`/conversations/${conversationId}`);
   },

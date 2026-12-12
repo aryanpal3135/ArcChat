@@ -269,40 +269,6 @@ def add_members(
     return my_out, member_updates, sys_msg_out
 
 
-def set_disappearing_timer(
-    db: Session,
-    current_user: User,
-    conversation_id: int,
-    seconds: int | None,
-) -> tuple[ConversationOut, dict[int, dict], MessageOut]:
-    """Configure disappearing message timer for a direct or group conversation."""
-    conv, my_member = require_active_member(db, conversation_id, current_user.id)
-    if conv.type == "group" and my_member.role != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only group admins can change disappearing messages",
-        )
-
-    conv.disappearing_seconds = seconds
-    if seconds is None:
-        body = f"{_user_label(current_user)} turned off disappearing messages"
-    elif seconds < 60:
-        body = f"{_user_label(current_user)} set disappearing messages to {seconds}s"
-    elif seconds < 3600:
-        body = f"{_user_label(current_user)} set disappearing messages to {seconds // 60}m"
-    else:
-        body = f"{_user_label(current_user)} set disappearing messages to {seconds // 3600}h"
-
-    sys_msg = _insert_system_message(db, conv, body)
-    db.commit()
-
-    full_conv = _load_conversation_full(db, conv.id)
-    my_out = build_conversation_out(db, full_conv, current_user.id, my_member)
-    member_updates = _build_per_member_conversation_updates(db, conv.id)
-    sys_msg_out = _load_system_message_out(db, sys_msg.id)
-    return my_out, member_updates, sys_msg_out
-
-
 def remove_or_leave_member(
     db: Session,
     current_user: User,
@@ -432,6 +398,38 @@ def update_member_role(
     my_out = build_conversation_out(db, full_conv, current_user.id, my_member)
     member_updates = _build_per_member_conversation_updates(db, conv.id)
     sys_msg_out = _load_system_message_out(db, sys_msg.id)
+    return my_out, member_updates, sys_msg_out
+
+
+def pin_message(
+    db: Session,
+    current_user: User,
+    conversation_id: int,
+    message_id: int | None,
+) -> tuple[ConversationOut, dict[int, dict], MessageOut | None]:
+    """Pin or unpin a message in a direct or group conversation."""
+    conv, my_member = require_active_member(db, conversation_id, current_user.id)
+
+    sys_msg_id: int | None = None
+    if message_id is not None:
+        target = db.get(Message, message_id)
+        if target is None or target.conversation_id != conversation_id or target.is_deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Message not found in this conversation",
+            )
+        conv.pinned_message_id = message_id
+        sys_msg = _insert_system_message(db, conv, f"{_user_label(current_user)} pinned a message")
+        sys_msg_id = sys_msg.id
+    else:
+        conv.pinned_message_id = None
+
+    db.commit()
+
+    full_conv = _load_conversation_full(db, conv.id)
+    my_out = build_conversation_out(db, full_conv, current_user.id, my_member)
+    member_updates = _build_per_member_conversation_updates(db, conv.id)
+    sys_msg_out = _load_system_message_out(db, sys_msg_id) if sys_msg_id else None
     return my_out, member_updates, sys_msg_out
 
 

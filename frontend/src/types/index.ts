@@ -70,6 +70,8 @@ export interface Message {
   reply_to_id: number | null;
   reply_to: ReplyPreview | null;
   expires_at: string | null;
+  edited_at: string | null;
+  is_deleted: boolean;
   created_at: string;
   status: MessageStatus;
   sender: UserBrief | null;
@@ -102,10 +104,12 @@ export interface Conversation {
   disappearing_seconds: number | null;
   created_by: number;
   last_message_id: number | null;
+  pinned_message_id: number | null;
   last_activity_at: string;
   created_at: string;
   unread_count: number;
   last_message: Message | null;
+  pinned_message: Message | null;
   other_user: UserBrief | null;
   members: ConversationMember[];
 }
@@ -154,6 +158,20 @@ export type ServerWsEvent =
         message_id: number;
         conversation_id: number;
         reactions: MessageReaction[];
+      };
+    }
+  | {
+      type: "message.updated";
+      data: {
+        message: Message;
+      };
+    }
+  | {
+      type: "message.deleted";
+      data: {
+        message_id: number;
+        conversation_id: number;
+        for_everyone: boolean;
       };
     }
   | {
@@ -207,6 +225,7 @@ export type ModalType =
   | "encryption-info"
   | "message-info"
   | "forward-message"
+  | "delete-message"
   | "disappearing-messages"
   | null;
 

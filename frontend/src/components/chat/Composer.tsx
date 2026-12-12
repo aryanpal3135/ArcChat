@@ -12,7 +12,10 @@ import type { AttachmentPayload, Message } from "@/types";
 interface ComposerProps {
   conversationId: number;
   replyTo: Message | null;
+  editingMessage: Message | null;
   onCancelReply: () => void;
+  onCancelEdit: () => void;
+  onSaveEdit: (messageId: number, body: string) => void;
   onSend: (body: string, attachment?: AttachmentPayload | null) => void;
   onTypingChange: (isTyping: boolean) => void;
 }
@@ -20,7 +23,10 @@ interface ComposerProps {
 export function Composer({
   conversationId,
   replyTo,
+  editingMessage,
   onCancelReply,
+  onCancelEdit,
+  onSaveEdit,
   onSend,
   onTypingChange,
 }: ComposerProps) {
@@ -57,6 +63,14 @@ export function Composer({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId]);
+
+  useEffect(() => {
+    if (editingMessage) {
+      setText(editingMessage.body);
+      setAttachment(null);
+      textareaRef.current?.focus();
+    }
+  }, [editingMessage]);
 
   async function handleFileSelect(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -102,6 +116,13 @@ export function Composer({
 
   function submitMessage() {
     const trimmed = text.trim();
+    if (editingMessage) {
+      if (!trimmed) return;
+      stopTypingNow();
+      onSaveEdit(editingMessage.id, trimmed);
+      setText("");
+      return;
+    }
     if ((!trimmed && !attachment) || isUploading) return;
     stopTypingNow();
     onSend(trimmed, attachment);
@@ -124,7 +145,38 @@ export function Composer({
         borderColor: "var(--border-subtle)",
       }}
     >
-      {replyTo && (
+      {editingMessage && (
+        <div
+          className="mb-2 flex items-center justify-between rounded-xl border-l-4 px-3 py-2 text-xs"
+          style={{
+            backgroundColor: "var(--bg-sidebar)",
+            borderColor: "var(--accent-blue)",
+          }}
+        >
+          <div className="min-w-0">
+            <p className="font-semibold" style={{ color: "var(--accent-blue)" }}>
+              Editing message
+            </p>
+            <p className="truncate" style={{ color: "var(--text-secondary)" }}>
+              {editingMessage.body}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onCancelEdit();
+              setText("");
+            }}
+            aria-label="Cancel edit"
+            className="ml-2 shrink-0 rounded-full p-1 hover:opacity-75"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {!editingMessage && replyTo && (
         <div
           className="mb-2 flex items-center justify-between rounded-xl border-l-4 px-3 py-2 text-xs"
           style={{

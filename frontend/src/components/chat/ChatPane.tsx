@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Lock, MessageSquareLock } from "lucide-react";
+import { Lock, MessageSquareLock, Pin, X } from "lucide-react";
 
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Composer } from "@/components/chat/Composer";
 import { MessageList } from "@/components/chat/MessageList";
-import { APP_NAME } from "@/lib/format";
+import { ApiError } from "@/lib/api";
+import { APP_NAME, getDisplayName } from "@/lib/format";
 import { useAuthStore } from "@/store/authStore";
 import { useChatStore } from "@/store/chatStore";
+import { useUiStore } from "@/store/uiStore";
 import type { Message } from "@/types";
 
 const EMPTY_MESSAGES: never[] = [];
@@ -16,7 +18,9 @@ const EMPTY_TYPING: number[] = [];
 
 export function ChatPane() {
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
+  const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const user = useAuthStore((s) => s.user);
+  const addToast = useUiStore((s) => s.addToast);
   const activeConversationId = useChatStore((s) => s.activeConversationId);
   const conversations = useChatStore((s) => s.conversations);
   const messagesByConversation = useChatStore((s) => s.messagesByConversation);
@@ -33,6 +37,8 @@ export function ChatPane() {
   const loadMessages = useChatStore((s) => s.loadMessages);
   const loadOlderMessages = useChatStore((s) => s.loadOlderMessages);
   const sendMessage = useChatStore((s) => s.sendMessage);
+  const editMessage = useChatStore((s) => s.editMessage);
+  const pinMessage = useChatStore((s) => s.pinMessage);
   const toggleReaction = useChatStore((s) => s.toggleReaction);
   const pruneExpiredMessages = useChatStore((s) => s.pruneExpiredMessages);
   const markConversationRead = useChatStore((s) => s.markConversationRead);
@@ -50,9 +56,10 @@ export function ChatPane() {
     activeConversationId !== null &&
     loadedHistoryByConversation[activeConversationId] === true;
 
-  // Clear reply target and fetch initial history when switching chats
+  // Clear reply/edit target and fetch initial history when switching chats
   useEffect(() => {
     setReplyingTo(null);
+    setEditingMessage(null);
   }, [activeConversationId]);
 
   useEffect(() => {
@@ -177,6 +184,19 @@ export function ChatPane() {
       ? presenceByUser[activeConversation.other_user.id]
       : undefined;
 
+  async function handlePinMessage(messageId: number | null) {
+    if (!activeConversation) return;
+    try {
+      await pinMessage(activeConversation.id, messageId);
+      addToast(messageId ? "Message pinned" : "Message unpinned", "info");
+    } catch (err) {
+      addToast(
+        err instanceof ApiError ? err.message : "Could not update pinned message",
+        "error"
+      );
+    }
+  }
+
   return (
     <section
       aria-label="Active chat"
@@ -189,6 +209,49 @@ export function ChatPane() {
         typingUserIds={typingUserIds}
       />
 
+      {activeConversation.pinned_message && (
+        <div
+          className="flex items-center justify-between border-b px-4 py-2 text-xs"
+          style={{
+            backgroundColor: "var(--bg-sidebar)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const targetEl = document.getElementById(
+                `msg-${activeConversation.pinned_message?.id}`
+              );
+              targetEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+            }}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left hover:opacity-80"
+          >
+            <Pin className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent-blue)" }} />
+            <div className="min-w-0">
+              <span className="font-semibold" style={{ color: "var(--accent-blue)" }}>
+                Pinned · {getDisplayName(activeConversation.pinned_message.sender)}:{" "}
+              </span>
+              <span className="truncate" style={{ color: "var(--text-secondary)" }}>
+                {activeConversation.pinned_message.body ||
+                  activeConversation.pinned_message.attachment_name ||
+                  "Attachment"}
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handlePinMessage(null)}
+            title="Unpin message"
+            className="ml-2 shrink-0 rounded-full p-1 hover:opacity-75"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       <MessageList
         conversation={activeConversation}
         messages={messages}
@@ -198,14 +261,28 @@ export function ChatPane() {
         currentUserId={user.id}
         typingUserIds={typingUserIds}
         onLoadOlder={() => void loadOlderMessages(activeConversation.id)}
-        onReply={(msg) => setReplyingTo(msg)}
+        onReply={(msg) => {
+          setEditingMessage(null);
+          setReplyingTo(msg);
+        }}
+        onEdit={(msg) => {
+          setReplyingTo(null);
+          setEditingMessage(msg);
+        }}
+        onPin={(msgId) => void handlePinMessage(msgId)}
         onReact={(msgId, emoji) => toggleReaction(msgId, emoji)}
       />
 
       <Composer
         conversationId={activeConversation.id}
         replyTo={replyingTo}
+        editingMessage={editingMessage}
         onCancelReply={() => setReplyingTo(null)}
+        onCancelEdit={() => setEditingMessage(null)}
+        onSaveEdit={(msgId, body) => {
+          editMessage(msgId, body);
+          setEditingMessage(null);
+        }}
         onSend={(body, attachment) => {
           sendMessage(activeConversation.id, body, user, replyingTo, attachment);
           setReplyingTo(null);

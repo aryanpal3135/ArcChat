@@ -2,6 +2,9 @@
 
 A full-stack real-time messaging web application modeled after **Signal**, built with **Next.js (App Router, TypeScript, Tailwind CSS, Zustand)** and **FastAPI (SQLAlchemy 2.0, SQLite, native WebSockets)**.
 
+- **Live App:** https://signal-clone-theta-ten.vercel.app
+- **Backend API:** https://signal-clone-8i0g.onrender.com/health
+
 ---
 
 ## Features
@@ -10,7 +13,7 @@ A full-stack real-time messaging web application modeled after **Signal**, built
 - **Contacts & Conversation List:** Search users, add/remove contacts, start 1:1 chats (`direct_key` idempotency), view conversations sorted by `last_activity_at`, live reordering, unread count badges, unread filter, and live presence (`Online` / `Last seen`).
 - **Real-time 1:1 & Group Messaging:** Optimistic sending (`client_id` idempotency + `message.ack`), circle-check status ticks (`sending -> sent -> delivered -> read`), date dividers, consecutive message grouping, infinite scroll upward (`before_id`), smart auto-scroll, debounced typing indicators, and delta sync (`GET /sync`) on reconnect.
 - **Group Management:** Create groups, rename groups, add/remove members, promote/demote admins, leave groups, system messages (`"X added Y"`), and live `conversation.updated` WebSocket broadcasts.
-- **Signal Experience & Bonus Polish:** Light & Dark theme (persisted), Reply/Quote messages, Emoji reactions, Image/File attachments (`POST /uploads`), Functional disappearing messages (`PATCH /conversations/{id}/disappearing`), Copy text, Message Info, Forward message, Settings page, "Coming Soon" modals, simulated E2EE lock/safety number modal, responsive mobile/tablet/desktop layout, and keyboard shortcuts (`Ctrl/Cmd+K`, `Esc`, `Alt+↑/↓`).
+- **Signal Experience & Bonus Polish:** Light & Dark theme (persisted), Reply/Quote messages, Edit messages (`Edited`), Delete (`Delete for me` & `Delete for everyone`), Pin/Unpin messages, Emoji reactions, Image/File attachments (`POST /uploads`), Functional disappearing messages (`PATCH /conversations/{id}/disappearing`), Copy text, Message Info, Forward message, Settings page, "Coming Soon" modals, simulated E2EE lock/safety number modal, responsive mobile/tablet/desktop layout, and keyboard shortcuts (`Ctrl/Cmd+K`, `Esc`, `Alt+↑/↓`).
 
 ---
 
@@ -55,11 +58,12 @@ A full-stack real-time messaging web application modeled after **Signal**, built
 
 - `users(id, phone_number UNIQUE NULL, username UNIQUE NULL, display_name, about, avatar_url NULL, avatar_color, is_online, last_seen_at, created_at)`
 - `contacts(id, owner_id FK, contact_user_id FK, nickname NULL, created_at)` — `UNIQUE(owner_id, contact_user_id)`
-- `conversations(id, type 'direct'|'group', direct_key UNIQUE NULL, name NULL, avatar_url NULL, disappearing_seconds NULL, created_by FK, last_message_id FK NULL, last_activity_at, created_at)`
+- `conversations(id, type 'direct'|'group', direct_key UNIQUE NULL, name NULL, avatar_url NULL, disappearing_seconds NULL, created_by FK, last_message_id FK NULL, pinned_message_id FK NULL, last_activity_at, created_at)`
 - `conversation_members(id, conversation_id FK, user_id FK, role 'admin'|'member', last_read_message_id NULL, joined_at, left_at NULL)` — `UNIQUE(conversation_id, user_id)`
-- `messages(id, conversation_id FK, sender_id FK NULL, client_id, type 'text'|'system', body, attachment_url NULL, attachment_name NULL, attachment_type NULL, reply_to_id NULL, expires_at NULL, created_at)` — `INDEX(conversation_id, id)`, `UNIQUE(sender_id, client_id)`
+- `messages(id, conversation_id FK, sender_id FK NULL, client_id, type 'text'|'system', body, attachment_url NULL, attachment_name NULL, attachment_type NULL, reply_to_id NULL, expires_at NULL, edited_at NULL, is_deleted, created_at)` — `INDEX(conversation_id, id)`, `UNIQUE(sender_id, client_id)`
 - `message_receipts(id, message_id FK, user_id FK, delivered_at NULL, read_at NULL)` — `UNIQUE(message_id, user_id)`
 - `message_reactions(id, message_id FK, user_id FK, emoji, created_at)` — `UNIQUE(message_id, user_id)`
+- `message_deletions(id, message_id FK, user_id FK, created_at)` — `UNIQUE(message_id, user_id)`
 
 **Derived fields (not stored):**
 - `unread_count`: count of non-system messages in the conversation with `id > last_read_message_id` and `sender_id != current_user_id`.
@@ -73,12 +77,12 @@ A full-stack real-time messaging web application modeled after **Signal**, built
 - **Auth & Profile:** `POST /auth/request-otp`, `POST /auth/verify-otp`, `GET /me`, `PUT /me`
 - **Users & Contacts:** `GET /users/search?q=`, `GET /contacts`, `POST /contacts`, `DELETE /contacts/{id}`
 - **Conversations & History:** `GET /conversations`, `POST /conversations/direct`, `GET /conversations/{id}`, `GET /conversations/{id}/messages?before_id=&limit=`, `POST /conversations/{id}/read`, `GET /sync?after_message_id=`
-- **Groups & Disappearing Timer:** `POST /conversations/group`, `PATCH /conversations/{id}`, `PATCH /conversations/{id}/disappearing`, `POST /conversations/{id}/members`, `DELETE /conversations/{id}/members/{user_id}`, `PATCH /conversations/{id}/members/{user_id}`
+- **Groups, Pinning & Disappearing Timer:** `POST /conversations/group`, `PATCH /conversations/{id}`, `PATCH /conversations/{id}/pin`, `PATCH /conversations/{id}/disappearing`, `POST /conversations/{id}/members`, `DELETE /conversations/{id}/members/{user_id}`, `PATCH /conversations/{id}/members/{user_id}`
 - **Attachments:** `POST /uploads` (returns `/uploads/<file>` URL, name, and MIME type)
 
 ### WebSocket (`/ws?token=<jwt>`)
-- **Client -> Server:** `message.send`, `message.delivered`, `message.read`, `message.reaction`, `typing.start`, `typing.stop`, `ping`
-- **Server -> Client:** `message.ack`, `message.new`, `message.status`, `message.reaction`, `typing`, `presence.update`, `conversation.updated`, `pong`, `error`
+- **Client -> Server:** `message.send`, `message.delivered`, `message.read`, `message.reaction`, `message.edit`, `message.delete`, `typing.start`, `typing.stop`, `ping`
+- **Server -> Client:** `message.ack`, `message.new`, `message.status`, `message.reaction`, `message.updated`, `message.deleted`, `typing`, `presence.update`, `conversation.updated`, `pong`, `error`
 
 ---
 

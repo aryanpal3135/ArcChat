@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.security import utc_now
 from app.models.conversation import Conversation, ConversationMember
-from app.models.message import Message
+from app.models.message import Message, MessageDeletion
 from app.models.user import User
 from app.schemas.conversation import ConversationMemberOut, ConversationOut
 from app.schemas.message import (
@@ -59,18 +59,26 @@ def _is_message_expired(message: Message, now=None) -> bool:
 def serialize_message(message: Message) -> MessageOut:
     """Convert an ORM Message (with sender, receipts, reactions, reply_to loaded) to MessageOut."""
     reply_preview = None
-    if message.reply_to is not None:
+    if not message.is_deleted and message.reply_to is not None:
         reply_preview = ReplyPreviewOut(
             id=message.reply_to.id,
             sender_id=message.reply_to.sender_id,
             sender_name=_user_label(message.reply_to.sender),
-            body=message.reply_to.body or message.reply_to.attachment_name or "Attachment",
+            body=(
+                "This message was deleted"
+                if message.reply_to.is_deleted
+                else (message.reply_to.body or message.reply_to.attachment_name or "Attachment")
+            ),
         )
 
-    reactions_out = [
-        MessageReactionOut(user_id=r.user_id, emoji=r.emoji)
-        for r in sorted(message.reactions, key=lambda item: item.id)
-    ]
+    reactions_out = (
+        []
+        if message.is_deleted
+        else [
+            MessageReactionOut(user_id=r.user_id, emoji=r.emoji)
+            for r in sorted(message.reactions, key=lambda item: item.id)
+        ]
+    )
 
     return MessageOut(
         id=message.id,
@@ -78,13 +86,15 @@ def serialize_message(message: Message) -> MessageOut:
         sender_id=message.sender_id,
         client_id=message.client_id,
         type=message.type,
-        body=message.body,
-        attachment_url=message.attachment_url,
-        attachment_name=message.attachment_name,
-        attachment_type=message.attachment_type,
-        reply_to_id=message.reply_to_id,
+        body="This message was deleted" if message.is_deleted else message.body,
+        attachment_url=None if message.is_deleted else message.attachment_url,
+        attachment_name=None if message.is_deleted else message.attachment_name,
+        attachment_type=None if message.is_deleted else message.attachment_type,
+        reply_to_id=None if message.is_deleted else message.reply_to_id,
         reply_to=reply_preview,
         expires_at=message.expires_at,
+        edited_at=message.edited_at,
+        is_deleted=message.is_deleted,
         created_at=message.created_at,
         status=compute_message_status(message),
         sender=UserBriefOut.model_validate(message.sender) if message.sender else None,
@@ -144,8 +154,13 @@ def _load_conversation_full(db: Session, conversation_id: int) -> Conversation:
             joinedload(Conversation.last_message).joinedload(Message.sender),
             joinedload(Conversation.last_message).selectinload(Message.receipts),
             joinedload(Conversation.last_message).selectinload(Message.reactions),
-            joinedload(Conversation.last_message).selectinload(Message.reactions),
             joinedload(Conversation.last_message)
+            .joinedload(Message.reply_to)
+            .joinedload(Message.sender),
+            joinedload(Conversation.pinned_message).joinedload(Message.sender),
+            joinedload(Conversation.pinned_message).selectinload(Message.receipts),
+            joinedload(Conversation.pinned_message).selectinload(Message.reactions),
+            joinedload(Conversation.pinned_message)
             .joinedload(Message.reply_to)
             .joinedload(Message.sender),
         )
@@ -171,10 +186,42 @@ def build_conversation_out(
                 other_user = UserBriefOut.model_validate(member.user)
                 break
 
+    hidden_last = (
+        conversation.last_message is not None
+        and db.scalar(
+            select(MessageDeletion.id).where(
+                MessageDeletion.message_id == conversation.last_message.id,
+                MessageDeletion.user_id == current_user_id,
+            )
+        )
+        is not None
+    )
+
     last_message_out = (
         serialize_message(conversation.last_message)
         if conversation.last_message is not None
+        and not hidden_last
         and not _is_message_expired(conversation.last_message)
+        else None
+    )
+
+    hidden_pinned = (
+        conversation.pinned_message is not None
+        and db.scalar(
+            select(MessageDeletion.id).where(
+                MessageDeletion.message_id == conversation.pinned_message.id,
+                MessageDeletion.user_id == current_user_id,
+            )
+        )
+        is not None
+    )
+
+    pinned_message_out = (
+        serialize_message(conversation.pinned_message)
+        if conversation.pinned_message is not None
+        and not hidden_pinned
+        and not conversation.pinned_message.is_deleted
+        and not _is_message_expired(conversation.pinned_message)
         else None
     )
 
@@ -200,10 +247,12 @@ def build_conversation_out(
         disappearing_seconds=conversation.disappearing_seconds,
         created_by=conversation.created_by,
         last_message_id=conversation.last_message_id,
+        pinned_message_id=conversation.pinned_message_id if pinned_message_out else None,
         last_activity_at=conversation.last_activity_at,
         created_at=conversation.created_at,
         unread_count=compute_unread_count(db, conversation.id, my_membership),
         last_message=last_message_out,
+        pinned_message=pinned_message_out,
         other_user=other_user,
         members=members_out,
     )
@@ -223,6 +272,12 @@ def list_conversations(db: Session, current_user: User) -> list[ConversationOut]
             joinedload(Conversation.last_message).selectinload(Message.receipts),
             joinedload(Conversation.last_message).selectinload(Message.reactions),
             joinedload(Conversation.last_message)
+            .joinedload(Message.reply_to)
+            .joinedload(Message.sender),
+            joinedload(Conversation.pinned_message).joinedload(Message.sender),
+            joinedload(Conversation.pinned_message).selectinload(Message.receipts),
+            joinedload(Conversation.pinned_message).selectinload(Message.reactions),
+            joinedload(Conversation.pinned_message)
             .joinedload(Message.reply_to)
             .joinedload(Message.sender),
         )
@@ -319,6 +374,9 @@ def get_conversation_messages(
     require_active_member(db, conversation_id, current_user.id)
     now = utc_now()
 
+    hidden_msg_ids = select(MessageDeletion.message_id).where(
+        MessageDeletion.user_id == current_user.id
+    )
     stmt = (
         select(Message)
         .options(
@@ -329,6 +387,7 @@ def get_conversation_messages(
         )
         .where(
             Message.conversation_id == conversation_id,
+            ~Message.id.in_(hidden_msg_ids),
             or_(Message.expires_at.is_(None), Message.expires_at > now),
         )
     )

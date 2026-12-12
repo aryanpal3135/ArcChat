@@ -26,6 +26,11 @@ class Conversation(Base):
         ForeignKey("messages.id", use_alter=True, name="fk_conversations_last_message_id", ondelete="SET NULL"),
         nullable=True,
     )
+    pinned_message_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("messages.id", use_alter=True, name="fk_conversations_pinned_message_id", ondelete="SET NULL"),
+        nullable=True,
+    )
     last_activity_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
@@ -42,6 +47,7 @@ class Conversation(Base):
         cascade="all, delete-orphan",
     )
     last_message = relationship("Message", foreign_keys=[last_message_id], post_update=True)
+    pinned_message = relationship("Message", foreign_keys=[pinned_message_id], post_update=True)
 
 
 class ConversationMember(Base):

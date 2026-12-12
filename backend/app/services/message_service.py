@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.security import utc_now
 from app.models.conversation import Conversation, ConversationMember
-from app.models.message import Message, MessageReaction, MessageReceipt
+from app.models.message import Message, MessageDeletion, MessageReaction, MessageReceipt
 from app.models.user import User
 from app.schemas.message import MessageOut, SyncOut
 from app.services.conversation_service import (
@@ -302,6 +302,9 @@ def sync_after_message(
         return SyncOut(messages=[], latest_message_id=after_message_id, has_more=False)
 
     now = utc_now()
+    hidden_msg_ids = select(MessageDeletion.message_id).where(
+        MessageDeletion.user_id == user_id
+    )
     stmt = (
         select(Message)
         .options(
@@ -313,6 +316,7 @@ def sync_after_message(
         .where(
             Message.conversation_id.in_(conv_ids),
             Message.id > after_message_id,
+            ~Message.id.in_(hidden_msg_ids),
             or_(Message.expires_at.is_(None), Message.expires_at > now),
         )
         .order_by(Message.id.asc())
@@ -373,3 +377,87 @@ def toggle_reaction(
     reactions_payload = [{"user_id": r.user_id, "emoji": r.emoji} for r in reactions]
     member_ids = get_active_member_ids(db, message.conversation_id)
     return message.conversation_id, reactions_payload, member_ids
+
+
+def edit_message(
+    db: Session,
+    user_id: int,
+    message_id: int,
+    body: str,
+) -> tuple[MessageOut, list[int]]:
+    """Edit the text body of a message sent by user_id."""
+    cleaned_body = body.strip()
+    if not cleaned_body:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Edited message body cannot be empty",
+        )
+
+    message = db.get(Message, message_id)
+    if message is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+
+    require_active_member(db, message.conversation_id, user_id)
+
+    if message.sender_id != user_id or message.type != "text":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only edit your own text messages",
+        )
+    if message.is_deleted:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot edit a deleted message",
+        )
+
+    message.body = cleaned_body
+    message.edited_at = utc_now()
+    db.commit()
+
+    full_msg = _load_message_full(db, message.id)
+    member_ids = get_active_member_ids(db, message.conversation_id)
+    return serialize_message(full_msg), member_ids
+
+
+def delete_message(
+    db: Session,
+    user_id: int,
+    message_id: int,
+    for_everyone: bool = False,
+) -> tuple[int, list[int], bool]:
+    """Delete a message for just the caller or for everyone (sender only)."""
+    message = db.get(Message, message_id)
+    if message is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+
+    conv, _membership = require_active_member(db, message.conversation_id, user_id)
+
+    if for_everyone:
+        if message.sender_id != user_id or message.type != "text":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the sender can delete a message for everyone",
+            )
+        message.is_deleted = True
+        message.body = ""
+        message.attachment_url = None
+        message.attachment_name = None
+        message.attachment_type = None
+        if conv.pinned_message_id == message.id:
+            conv.pinned_message_id = None
+        db.commit()
+
+        member_ids = get_active_member_ids(db, message.conversation_id)
+        return message.conversation_id, member_ids, True
+
+    existing = db.scalar(
+        select(MessageDeletion).where(
+            MessageDeletion.message_id == message_id,
+            MessageDeletion.user_id == user_id,
+        )
+    )
+    if existing is None:
+        db.add(MessageDeletion(message_id=message_id, user_id=user_id))
+        db.commit()
+
+    return message.conversation_id, [user_id], False

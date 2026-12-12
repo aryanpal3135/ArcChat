@@ -193,6 +193,70 @@ async def _handle_client_event(websocket: WebSocket, user_id: int, payload: dict
         )
         return
 
+    if event_type == "message.edit":
+        message_id = data.get("message_id")
+        body = data.get("body")
+        if not isinstance(message_id, int) or not isinstance(body, str):
+            await manager.send_to_socket(
+                websocket,
+                "error",
+                {"code": "invalid_payload", "message": "message.edit requires message_id and body"},
+            )
+            return
+
+        with open_db_session(websocket.app) as db:
+            try:
+                msg_out, member_ids = message_service.edit_message(db, user_id, message_id, body)
+            except HTTPException as exc:
+                await manager.send_to_socket(
+                    websocket,
+                    "error",
+                    {"code": "message_edit_failed", "message": str(exc.detail)},
+                )
+                return
+
+        await manager.broadcast_to_users(
+            member_ids,
+            "message.updated",
+            {"message": msg_out.model_dump(mode="json")},
+        )
+        return
+
+    if event_type == "message.delete":
+        message_id = data.get("message_id")
+        for_everyone = bool(data.get("for_everyone", False))
+        if not isinstance(message_id, int):
+            await manager.send_to_socket(
+                websocket,
+                "error",
+                {"code": "invalid_payload", "message": "message.delete requires message_id"},
+            )
+            return
+
+        with open_db_session(websocket.app) as db:
+            try:
+                conv_id, target_user_ids, deleted_for_all = message_service.delete_message(
+                    db, user_id, message_id, for_everyone=for_everyone
+                )
+            except HTTPException as exc:
+                await manager.send_to_socket(
+                    websocket,
+                    "error",
+                    {"code": "message_delete_failed", "message": str(exc.detail)},
+                )
+                return
+
+        await manager.broadcast_to_users(
+            target_user_ids,
+            "message.deleted",
+            {
+                "message_id": message_id,
+                "conversation_id": conv_id,
+                "for_everyone": deleted_for_all,
+            },
+        )
+        return
+
     await manager.send_to_socket(
         websocket,
         "error",

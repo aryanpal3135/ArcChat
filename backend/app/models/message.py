@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, UTCDateTime
@@ -38,6 +38,8 @@ class Message(Base):
         nullable=True,
     )
     expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    edited_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
     conversation = relationship("Conversation", foreign_keys=[conversation_id], back_populates="messages")
@@ -45,6 +47,7 @@ class Message(Base):
     reply_to = relationship("Message", remote_side=[id], foreign_keys=[reply_to_id])
     receipts = relationship("MessageReceipt", back_populates="message", cascade="all, delete-orphan")
     reactions = relationship("MessageReaction", back_populates="message", cascade="all, delete-orphan")
+    deletions = relationship("MessageDeletion", back_populates="message", cascade="all, delete-orphan")
 
 
 class MessageReceipt(Base):
@@ -88,4 +91,25 @@ class MessageReaction(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
     message = relationship("Message", back_populates="reactions")
+    user = relationship("User", foreign_keys=[user_id])
+
+
+class MessageDeletion(Base):
+    """Tracks per-user 'Delete for me' hidden messages."""
+
+    __tablename__ = "message_deletions"
+    __table_args__ = (
+        UniqueConstraint("message_id", "user_id", name="uq_message_deletions_msg_user"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("messages.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+    message = relationship("Message", back_populates="deletions")
     user = relationship("User", foreign_keys=[user_id])

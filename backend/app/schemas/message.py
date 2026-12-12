@@ -49,6 +49,8 @@ class MessageOut(BaseModel):
     reply_to_id: int | None = None
     reply_to: ReplyPreviewOut | None = None
     expires_at: datetime | None = None
+    edited_at: datetime | None = None
+    is_deleted: bool = False
     created_at: datetime
     status: str = "sent"
     sender: UserBriefOut | None = None

@@ -2,13 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  Ban,
   Copy,
+  Edit3,
   FileText,
   Forward,
   Info,
   MoreHorizontal,
+  Pin,
+  PinOff,
   Reply,
   Timer,
+  Trash2,
 } from "lucide-react";
 
 import { MessageTicks } from "@/components/chat/MessageTicks";
@@ -37,7 +42,10 @@ interface MessageBubbleProps {
   isGroup: boolean;
   isFirstInGroup: boolean;
   isLastInGroup: boolean;
+  isPinned: boolean;
   onReply: (message: Message) => void;
+  onEdit: (message: Message) => void;
+  onPin: (messageId: number | null) => void;
   onReact: (messageId: number, emoji: string) => void;
 }
 
@@ -48,7 +56,10 @@ export function MessageBubble({
   isGroup,
   isFirstInGroup,
   isLastInGroup,
+  isPinned,
   onReply,
+  onEdit,
+  onPin,
   onReact,
 }: MessageBubbleProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -56,6 +67,7 @@ export function MessageBubble({
   const addToast = useUiStore((s) => s.addToast);
   const openMessageInfo = useUiStore((s) => s.openMessageInfo);
   const openForwardMessage = useUiStore((s) => s.openForwardMessage);
+  const openDeleteMessage = useUiStore((s) => s.openDeleteMessage);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -129,15 +141,19 @@ export function MessageBubble({
     return Array.from(map.values());
   })();
 
-  const attachmentSrc = message.attachment_url
-    ? message.attachment_url.startsWith("http")
-      ? message.attachment_url
-      : `${API_BASE_URL}${message.attachment_url}`
-    : null;
+  const attachmentSrc =
+    !message.is_deleted && message.attachment_url
+      ? message.attachment_url.startsWith("http")
+        ? message.attachment_url
+        : `${API_BASE_URL}${message.attachment_url}`
+      : null;
   const isImageAttachment =
     Boolean(attachmentSrc) && Boolean(message.attachment_type?.startsWith("image/"));
 
-  const actionMenu = (
+  const menuItemClass =
+    "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition hover:opacity-80";
+
+  const actionMenu = !message.is_deleted && (
     <div ref={menuRef} className="relative flex shrink-0 items-center self-center">
       <button
         type="button"
@@ -193,8 +209,7 @@ export function MessageBubble({
                 setMenuOpen(false);
                 onReply(message);
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition hover:opacity-80"
-              style={{ backgroundColor: "transparent" }}
+              className={menuItemClass}
               onMouseEnter={(e) => {
                 e.currentTarget.style.backgroundColor = "var(--bg-surface-hover)";
               }}
@@ -206,11 +221,31 @@ export function MessageBubble({
               Reply
             </button>
           )}
+
+          {isOwn && !message.isOptimistic && message.body && (
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                onEdit(message);
+              }}
+              className={menuItemClass}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = "var(--bg-surface-hover)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = "transparent";
+              }}
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              Edit
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition hover:opacity-80"
-            style={{ backgroundColor: "transparent" }}
+            className={menuItemClass}
             onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = "var(--bg-surface-hover)";
             }}
@@ -221,14 +256,43 @@ export function MessageBubble({
             <Copy className="h-3.5 w-3.5" />
             Copy text
           </button>
+
+          {!message.isOptimistic && (
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                onPin(isPinned ? null : message.id);
+              }}
+              className={menuItemClass}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = "var(--bg-surface-hover)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = "transparent";
+              }}
+            >
+              {isPinned ? (
+                <>
+                  <PinOff className="h-3.5 w-3.5" />
+                  Unpin
+                </>
+              ) : (
+                <>
+                  <Pin className="h-3.5 w-3.5" />
+                  Pin
+                </>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
               setMenuOpen(false);
               openForwardMessage(message);
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition hover:opacity-80"
-            style={{ backgroundColor: "transparent" }}
+            className={menuItemClass}
             onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = "var(--bg-surface-hover)";
             }}
@@ -239,14 +303,14 @@ export function MessageBubble({
             <Forward className="h-3.5 w-3.5" />
             Forward
           </button>
+
           <button
             type="button"
             onClick={() => {
               setMenuOpen(false);
               openMessageInfo(message);
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition hover:opacity-80"
-            style={{ backgroundColor: "transparent" }}
+            className={menuItemClass}
             onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = "var(--bg-surface-hover)";
             }}
@@ -257,6 +321,26 @@ export function MessageBubble({
             <Info className="h-3.5 w-3.5" />
             Info
           </button>
+
+          {!message.isOptimistic && (
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                openDeleteMessage(message);
+              }}
+              className={`${menuItemClass} text-red-500`}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = "var(--bg-surface-hover)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = "transparent";
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -264,6 +348,7 @@ export function MessageBubble({
 
   return (
     <div
+      id={message.id > 0 ? `msg-${message.id}` : undefined}
       className={`group flex flex-col ${isOwn ? "items-end" : "items-start"} ${
         isFirstInGroup ? "mt-2.5" : "mt-0.5"
       }`}
@@ -299,7 +384,7 @@ export function MessageBubble({
             </p>
           )}
 
-          {message.reply_to && (
+          {!message.is_deleted && message.reply_to && (
             <div
               className="mb-1.5 rounded-lg border-l-3 px-2.5 py-1 text-xs"
               style={{
@@ -346,14 +431,30 @@ export function MessageBubble({
           )}
 
           <div className="flex flex-wrap items-end gap-x-2.5 gap-y-0.5">
-            {message.body && (
-              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-                {message.body}
+            {message.is_deleted ? (
+              <p className="inline-flex items-center gap-1.5 text-sm italic opacity-80">
+                <Ban className="h-3.5 w-3.5 shrink-0" />
+                <span>This message was deleted</span>
               </p>
+            ) : (
+              message.body && (
+                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+                  {message.body}
+                </p>
+              )
             )}
 
             <span className="ml-auto inline-flex shrink-0 items-center gap-1 pt-1 text-[10px] leading-none">
-              {message.expires_at && (
+              {!message.is_deleted && message.edited_at && (
+                <span
+                  style={{
+                    color: isOwn ? "var(--text-on-sent-muted)" : "var(--text-secondary)",
+                  }}
+                >
+                  Edited
+                </span>
+              )}
+              {!message.is_deleted && message.expires_at && (
                 <Timer
                   aria-label="Disappearing message"
                   className="h-3 w-3"
@@ -369,7 +470,9 @@ export function MessageBubble({
               >
                 {formatTime(message.created_at)}
               </span>
-              {isOwn && <MessageTicks status={message.status} onSentBubble />}
+              {isOwn && !message.is_deleted && (
+                <MessageTicks status={message.status} onSentBubble />
+              )}
             </span>
           </div>
         </div>
@@ -377,7 +480,7 @@ export function MessageBubble({
         {!isOwn && actionMenu}
       </div>
 
-      {groupedReactions.length > 0 && (
+      {!message.is_deleted && groupedReactions.length > 0 && (
         <div
           className={`mt-1 flex flex-wrap gap-1 ${
             !isOwn && isGroup ? "pl-9" : ""

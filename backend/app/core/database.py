@@ -47,11 +47,16 @@ def enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
 def ensure_sqlite_columns(target_engine: Engine) -> None:
     """Safely add new nullable columns to existing SQLite databases without data loss."""
     migrations = {
-        "conversations": [("disappearing_seconds", "INTEGER")],
+        "conversations": [
+            ("disappearing_seconds", "INTEGER"),
+            ("pinned_message_id", "INTEGER"),
+        ],
         "messages": [
             ("attachment_url", "VARCHAR(500)"),
             ("attachment_name", "VARCHAR(255)"),
             ("attachment_type", "VARCHAR(120)"),
+            ("edited_at", "DATETIME"),
+            ("is_deleted", "BOOLEAN NOT NULL DEFAULT 0"),
         ],
     }
     with target_engine.begin() as conn:

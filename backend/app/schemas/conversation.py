@@ -44,6 +44,12 @@ class DisappearingTimerIn(BaseModel):
     seconds: int | None = Field(default=None, ge=5, le=604800)
 
 
+class PinMessageIn(BaseModel):
+    """Request body for PATCH /conversations/{id}/pin."""
+
+    message_id: int | None = None
+
+
 class ConversationMemberOut(BaseModel):
     """Member entry inside a conversation."""
 
@@ -67,9 +73,11 @@ class ConversationOut(BaseModel):
     disappearing_seconds: int | None = None
     created_by: int
     last_message_id: int | None = None
+    pinned_message_id: int | None = None
     last_activity_at: datetime
     created_at: datetime
     unread_count: int = 0
     last_message: MessageOut | None = None
+    pinned_message: MessageOut | None = None
     other_user: UserBriefOut | None = None
     members: list[ConversationMemberOut] = []

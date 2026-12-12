@@ -16,6 +16,7 @@ interface UiState {
   comingSoonDescription: string | null;
   inspectedMessage: Message | null;
   forwardMessage: Message | null;
+  deletingMessage: Message | null;
   toasts: ToastItem[];
   searchQuery: string;
   unreadOnly: boolean;
@@ -24,6 +25,7 @@ interface UiState {
   openModal: (modal: ModalType, comingSoonTitle?: string, comingSoonDescription?: string) => void;
   openMessageInfo: (message: Message) => void;
   openForwardMessage: (message: Message) => void;
+  openDeleteMessage: (message: Message) => void;
   closeModal: () => void;
   addToast: (message: string, variant?: ToastItem["variant"]) => void;
   removeToast: (id: string) => void;
@@ -41,6 +43,7 @@ export const useUiStore = create<UiState>((set) => ({
   comingSoonDescription: null,
   inspectedMessage: null,
   forwardMessage: null,
+  deletingMessage: null,
   toasts: [],
   searchQuery: "",
   unreadOnly: false,
@@ -66,6 +69,12 @@ export const useUiStore = create<UiState>((set) => ({
       forwardMessage: message,
     }),
 
+  openDeleteMessage: (message) =>
+    set({
+      activeModal: "delete-message",
+      deletingMessage: message,
+    }),
+
   closeModal: () =>
     set({
       activeModal: null,
@@ -73,6 +82,7 @@ export const useUiStore = create<UiState>((set) => ({
       comingSoonDescription: null,
       inspectedMessage: null,
       forwardMessage: null,
+      deletingMessage: null,
     }),
 
   addToast: (message, variant = "info") => {
