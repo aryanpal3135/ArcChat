@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
@@ -10,12 +10,20 @@ import { useAuthStore } from "@/store/authStore";
 export default function VerifyOtpPage() {
   const router = useRouter();
   const [otp, setOtp] = useState("");
+  const [isRedirecting, setIsRedirecting] = useState(false);
 
   const pendingTarget = useAuthStore((s) => s.pendingTarget);
   const isLoading = useAuthStore((s) => s.isLoading);
   const error = useAuthStore((s) => s.error);
   const verifyOtp = useAuthStore((s) => s.verifyOtp);
   const clearError = useAuthStore((s) => s.clearError);
+  const restorePendingTarget = useAuthStore((s) => s.restorePendingTarget);
+
+  useEffect(() => {
+    restorePendingTarget();
+    router.prefetch("/chats");
+    router.prefetch("/setup");
+  }, [restorePendingTarget, router]);
 
   const targetLabel =
     pendingTarget?.phone_number ||
@@ -23,10 +31,11 @@ export default function VerifyOtpPage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!otp.trim()) return;
+    if (!otp.trim() || isLoading || isRedirecting) return;
 
     const result = await verifyOtp(otp.trim());
     if (result.ok) {
+      setIsRedirecting(true);
       router.replace(result.needsProfileSetup ? "/setup" : "/chats");
     }
   }
@@ -83,10 +92,10 @@ export default function VerifyOtpPage() {
 
           <button
             type="submit"
-            disabled={isLoading || !targetLabel || otp.trim().length < 4}
+            disabled={isLoading || isRedirecting || !targetLabel || otp.trim().length < 4}
             className="w-full rounded-xl bg-blue-600 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isLoading ? "Verifying..." : "Verify & Sign In"}
+            {isRedirecting ? "Signing in..." : isLoading ? "Verifying..." : "Verify & Sign In"}
           </button>
         </form>
       </div>

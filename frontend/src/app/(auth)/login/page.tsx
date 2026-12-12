@@ -10,6 +10,7 @@ export default function LoginPage() {
   const router = useRouter();
   const [mode, setMode] = useState<"phone" | "username">("phone");
   const [identifier, setIdentifier] = useState("");
+  const [isNavigating, setIsNavigating] = useState(false);
 
   const isLoading = useAuthStore((s) => s.isLoading);
   const error = useAuthStore((s) => s.error);
@@ -22,7 +23,8 @@ export default function LoginPage() {
 
   useEffect(() => {
     void hydrateSession();
-  }, [hydrateSession]);
+    router.prefetch("/verify");
+  }, [hydrateSession, router]);
 
   useEffect(() => {
     if (isHydrated && token && user) {
@@ -42,6 +44,7 @@ export default function LoginPage() {
 
     const ok = await requestOtp(payload);
     if (ok) {
+      setIsNavigating(true);
       router.push("/verify");
     }
   }
@@ -118,10 +121,10 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            disabled={isLoading || !identifier.trim()}
+            disabled={isLoading || isNavigating || !identifier.trim()}
             className="w-full rounded-xl bg-blue-600 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isLoading ? "Sending OTP..." : "Continue"}
+            {isLoading || isNavigating ? "Sending OTP..." : "Continue"}
           </button>
         </form>
 

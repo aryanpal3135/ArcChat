@@ -10,6 +10,27 @@ interface PendingAuthTarget {
   username?: string;
 }
 
+const PENDING_TARGET_KEY = "signal_pending_auth_target";
+
+function getSavedPendingTarget(): PendingAuthTarget | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_TARGET_KEY);
+    return raw ? (JSON.parse(raw) as PendingAuthTarget) : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePendingTarget(target: PendingAuthTarget | null): void {
+  if (typeof window === "undefined") return;
+  if (target) {
+    window.sessionStorage.setItem(PENDING_TARGET_KEY, JSON.stringify(target));
+  } else {
+    window.sessionStorage.removeItem(PENDING_TARGET_KEY);
+  }
+}
+
 interface VerifyResult {
   ok: boolean;
   needsProfileSetup: boolean;
@@ -24,6 +45,7 @@ interface AuthState {
   pendingTarget: PendingAuthTarget | null;
 
   clearError: () => void;
+  restorePendingTarget: () => void;
   requestOtp: (target: PendingAuthTarget) => Promise<boolean>;
   verifyOtp: (otp: string, overrideTarget?: PendingAuthTarget) => Promise<VerifyResult>;
   hydrateSession: () => Promise<void>;
@@ -53,10 +75,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   clearError: () => set({ error: null }),
 
+  restorePendingTarget: () => {
+    if (!get().pendingTarget) {
+      const saved = getSavedPendingTarget();
+      if (saved) set({ pendingTarget: saved });
+    }
+  },
+
   requestOtp: async (target) => {
     set({ isLoading: true, error: null });
     try {
       await authApi.requestOtp(target);
+      savePendingTarget(target);
       set({ pendingTarget: target, isLoading: false });
       return true;
     } catch (err) {
@@ -66,7 +96,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   verifyOtp: async (otp, overrideTarget) => {
-    const target = overrideTarget ?? get().pendingTarget;
+    const target = overrideTarget ?? get().pendingTarget ?? getSavedPendingTarget();
     if (!target || (!target.phone_number && !target.username)) {
       set({ error: "Please enter your phone number or username first." });
       return { ok: false, needsProfileSetup: false };
@@ -76,6 +106,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const result = await authApi.verifyOtp({ ...target, otp });
       saveToken(result.access_token);
+      savePendingTarget(null);
       set({
         token: result.access_token,
         user: result.user,

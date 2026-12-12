@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24 * 7  # 7 days so dev sessions stay logged in
     mock_otp: str = "123456"
-    frontend_origin: str = "http://localhost:3000"
+    frontend_origin: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     # Load backend/.env if present; ignore extra env vars so deployment stays flexible
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
