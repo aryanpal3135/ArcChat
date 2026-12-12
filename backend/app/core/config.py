@@ -17,7 +17,11 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         """Support one or comma-separated frontend origins from FRONTEND_ORIGIN."""
-        return [origin.strip() for origin in self.frontend_origin.split(",") if origin.strip()]
+        return [
+            origin.strip().rstrip("/")
+            for origin in self.frontend_origin.split(",")
+            if origin.strip()
+        ]
 
 
 settings = Settings()

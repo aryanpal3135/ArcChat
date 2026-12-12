@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: arcchat-signal-backend
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MOCK_OTP
+        value: "123456"
+      - key: FRONTEND_ORIGIN
+        sync: false
