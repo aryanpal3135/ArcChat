@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   CircleDot,
   LogOut,
@@ -21,21 +22,21 @@ export function AppRail() {
   const theme = useUiStore((s) => s.theme);
   const toggleTheme = useUiStore((s) => s.toggleTheme);
   const socketStatus = useUiStore((s) => s.socketStatus);
-  const addToast = useUiStore((s) => s.addToast);
+  const openModal = useUiStore((s) => s.openModal);
 
   if (!user) return null;
 
   return (
     <aside
       aria-label="Primary navigation"
-      className="flex h-full w-16 shrink-0 flex-col items-center justify-between border-r py-4"
+      className="hidden h-full w-16 shrink-0 flex-col items-center justify-between border-r py-4 md:flex"
       style={{
         backgroundColor: "var(--bg-rail)",
         borderColor: "var(--border-subtle)",
       }}
     >
       <div className="flex flex-col items-center gap-5">
-        <div title={`${getDisplayName(user)} (${socketStatus})`}>
+        <Link href="/settings" title={`${getDisplayName(user)} (${socketStatus})`}>
           <Avatar
             name={getDisplayName(user)}
             color={user.avatar_color}
@@ -43,11 +44,11 @@ export function AppRail() {
             size="md"
             isOnline={socketStatus === "connected"}
           />
-        </div>
+        </Link>
 
         <nav className="flex flex-col items-center gap-2">
-          <button
-            type="button"
+          <Link
+            href="/chats"
             title="Chats"
             className="flex h-10 w-10 items-center justify-center rounded-xl transition"
             style={{
@@ -56,12 +57,18 @@ export function AppRail() {
             }}
           >
             <MessageCircle className="h-5 w-5" />
-          </button>
+          </Link>
 
           <button
             type="button"
-            title="Calls (coming soon)"
-            onClick={() => addToast("Voice & video calls coming soon")}
+            title="Calls"
+            onClick={() =>
+              openModal(
+                "coming-soon",
+                "Voice & Video Calls",
+                "Encrypted voice and video calling is simulated as Coming Soon in this web prototype."
+              )
+            }
             className="flex h-10 w-10 items-center justify-center rounded-xl transition hover:opacity-80"
             style={{ color: "var(--text-secondary)" }}
           >
@@ -70,8 +77,14 @@ export function AppRail() {
 
           <button
             type="button"
-            title="Stories (coming soon)"
-            onClick={() => addToast("Stories coming soon")}
+            title="Stories"
+            onClick={() =>
+              openModal(
+                "coming-soon",
+                "Stories",
+                "24-hour encrypted Stories will be available here in a future release."
+              )
+            }
             className="flex h-10 w-10 items-center justify-center rounded-xl transition hover:opacity-80"
             style={{ color: "var(--text-secondary)" }}
           >
@@ -91,15 +104,14 @@ export function AppRail() {
           {theme === "light" ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
         </button>
 
-        <button
-          type="button"
-          title="Settings (Phase 7)"
-          onClick={() => addToast("Settings page opens in Phase 7")}
+        <Link
+          href="/settings"
+          title="Settings"
           className="flex h-10 w-10 items-center justify-center rounded-xl transition hover:opacity-80"
           style={{ color: "var(--text-secondary)" }}
         >
           <Settings className="h-5 w-5" />
-        </button>
+        </Link>
 
         <button
           type="button"

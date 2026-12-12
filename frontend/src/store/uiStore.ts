@@ -1,21 +1,35 @@
 import { create } from "zustand";
 
-import type { ModalType, SocketConnectionStatus, ToastItem } from "@/types";
+import type { Message, ModalType, SocketConnectionStatus, ToastItem } from "@/types";
+
+const THEME_STORAGE_KEY = "signal_theme";
+
+function getInitialTheme(): "light" | "dark" {
+  if (typeof window === "undefined") return "light";
+  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+  return saved === "dark" ? "dark" : "light";
+}
 
 interface UiState {
   activeModal: ModalType;
   comingSoonTitle: string | null;
+  comingSoonDescription: string | null;
+  inspectedMessage: Message | null;
+  forwardMessage: Message | null;
   toasts: ToastItem[];
   searchQuery: string;
   unreadOnly: boolean;
   theme: "light" | "dark";
   socketStatus: SocketConnectionStatus;
-  openModal: (modal: ModalType, comingSoonTitle?: string) => void;
+  openModal: (modal: ModalType, comingSoonTitle?: string, comingSoonDescription?: string) => void;
+  openMessageInfo: (message: Message) => void;
+  openForwardMessage: (message: Message) => void;
   closeModal: () => void;
   addToast: (message: string, variant?: ToastItem["variant"]) => void;
   removeToast: (id: string) => void;
   setSearchQuery: (query: string) => void;
   toggleUnreadOnly: () => void;
+  hydrateTheme: () => void;
   toggleTheme: () => void;
   setTheme: (theme: "light" | "dark") => void;
   setSocketStatus: (status: SocketConnectionStatus) => void;
@@ -24,22 +38,41 @@ interface UiState {
 export const useUiStore = create<UiState>((set) => ({
   activeModal: null,
   comingSoonTitle: null,
+  comingSoonDescription: null,
+  inspectedMessage: null,
+  forwardMessage: null,
   toasts: [],
   searchQuery: "",
   unreadOnly: false,
   theme: "light",
   socketStatus: "disconnected",
 
-  openModal: (modal, comingSoonTitle) =>
+  openModal: (modal, comingSoonTitle, comingSoonDescription) =>
     set({
       activeModal: modal,
       comingSoonTitle: comingSoonTitle ?? null,
+      comingSoonDescription: comingSoonDescription ?? null,
+    }),
+
+  openMessageInfo: (message) =>
+    set({
+      activeModal: "message-info",
+      inspectedMessage: message,
+    }),
+
+  openForwardMessage: (message) =>
+    set({
+      activeModal: "forward-message",
+      forwardMessage: message,
     }),
 
   closeModal: () =>
     set({
       activeModal: null,
       comingSoonTitle: null,
+      comingSoonDescription: null,
+      inspectedMessage: null,
+      forwardMessage: null,
     }),
 
   addToast: (message, variant = "info") => {
@@ -62,8 +95,20 @@ export const useUiStore = create<UiState>((set) => ({
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   toggleUnreadOnly: () => set((state) => ({ unreadOnly: !state.unreadOnly })),
+  hydrateTheme: () => set({ theme: getInitialTheme() }),
   toggleTheme: () =>
-    set((state) => ({ theme: state.theme === "light" ? "dark" : "light" })),
-  setTheme: (theme) => set({ theme }),
+    set((state) => {
+      const next = state.theme === "light" ? "dark" : "light";
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      }
+      return { theme: next };
+    }),
+  setTheme: (theme) => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    }
+    set({ theme });
+  },
   setSocketStatus: (socketStatus) => set({ socketStatus }),
 }));

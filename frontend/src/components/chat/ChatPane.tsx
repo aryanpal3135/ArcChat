@@ -119,7 +119,7 @@ export function ChatPane() {
     return (
       <section
         aria-label="Empty chat view"
-        className="flex flex-1 flex-col items-center justify-center p-8 text-center"
+        className="hidden flex-1 flex-col items-center justify-center p-8 text-center md:flex"
         style={{ backgroundColor: "var(--bg-app)" }}
       >
         <div

@@ -179,6 +179,9 @@ export type ModalType =
   | "new-group"
   | "group-info"
   | "coming-soon"
+  | "encryption-info"
+  | "message-info"
+  | "forward-message"
   | null;
 
 export interface ToastItem {

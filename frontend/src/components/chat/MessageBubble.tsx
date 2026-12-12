@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Copy, MoreHorizontal, Reply } from "lucide-react";
+import { Copy, Forward, Info, MoreHorizontal, Reply } from "lucide-react";
 
 import { MessageTicks } from "@/components/chat/MessageTicks";
 import { Avatar } from "@/components/common/Avatar";
@@ -39,6 +39,8 @@ export function MessageBubble({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const addToast = useUiStore((s) => s.addToast);
+  const openMessageInfo = useUiStore((s) => s.openMessageInfo);
+  const openForwardMessage = useUiStore((s) => s.openForwardMessage);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -155,6 +157,42 @@ export function MessageBubble({
           >
             <Copy className="h-3.5 w-3.5" />
             Copy text
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              openForwardMessage(message);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition hover:opacity-80"
+            style={{ backgroundColor: "transparent" }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = "var(--bg-surface-hover)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = "transparent";
+            }}
+          >
+            <Forward className="h-3.5 w-3.5" />
+            Forward
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              openMessageInfo(message);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition hover:opacity-80"
+            style={{ backgroundColor: "transparent" }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = "var(--bg-surface-hover)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = "transparent";
+            }}
+          >
+            <Info className="h-3.5 w-3.5" />
+            Info
           </button>
         </div>
       )}

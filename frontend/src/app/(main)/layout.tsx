@@ -6,6 +6,7 @@ import { Lock } from "lucide-react";
 
 import { useSocketConnection } from "@/hooks/useSocketConnection";
 import { useAuthStore } from "@/store/authStore";
+import { useUiStore } from "@/store/uiStore";
 
 function SocketLifecycleBridge() {
   useSocketConnection();
@@ -18,10 +19,12 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   const user = useAuthStore((s) => s.user);
   const token = useAuthStore((s) => s.token);
   const hydrateSession = useAuthStore((s) => s.hydrateSession);
+  const hydrateTheme = useUiStore((s) => s.hydrateTheme);
 
   useEffect(() => {
+    hydrateTheme();
     void hydrateSession();
-  }, [hydrateSession]);
+  }, [hydrateSession, hydrateTheme]);
 
   useEffect(() => {
     if (!isHydrated) return;

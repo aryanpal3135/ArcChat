@@ -1,7 +1,21 @@
 "use client";
 
-import { Filter, Lock, PenSquare, Search, UserPlus, Users, X } from "lucide-react";
+import Link from "next/link";
+import {
+  CircleDot,
+  Filter,
+  Lock,
+  MessageCircle,
+  PenSquare,
+  Phone,
+  Search,
+  Settings,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
 
+import { Avatar } from "@/components/common/Avatar";
 import { ChatListItem } from "@/components/sidebar/ChatListItem";
 import { APP_NAME, getDisplayName } from "@/lib/format";
 import { useAuthStore } from "@/store/authStore";
@@ -23,6 +37,7 @@ export function Sidebar() {
   const unreadOnly = useUiStore((s) => s.unreadOnly);
   const toggleUnreadOnly = useUiStore((s) => s.toggleUnreadOnly);
   const openModal = useUiStore((s) => s.openModal);
+  const socketStatus = useUiStore((s) => s.socketStatus);
 
   if (!user) return null;
 
@@ -47,7 +62,9 @@ export function Sidebar() {
   return (
     <section
       aria-label="Conversations"
-      className="flex h-full w-80 shrink-0 flex-col border-r"
+      className={`h-full w-full shrink-0 flex-col border-r md:flex md:w-80 ${
+        activeConversationId !== null ? "hidden" : "flex"
+      }`}
       style={{
         backgroundColor: "var(--bg-sidebar)",
         borderColor: "var(--border-subtle)",
@@ -55,16 +72,27 @@ export function Sidebar() {
     >
       {/* Header */}
       <div className="flex items-center justify-between px-4 pt-4 pb-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
+          <Link href="/settings" className="md:hidden" title="Settings">
+            <Avatar
+              name={getDisplayName(user)}
+              color={user.avatar_color}
+              imageUrl={user.avatar_url}
+              size="sm"
+              isOnline={socketStatus === "connected"}
+            />
+          </Link>
           <h1
             className="text-xl font-bold tracking-tight"
             style={{ color: "var(--text-primary)" }}
           >
             {APP_NAME}
           </h1>
-          <span
+          <button
+            type="button"
+            onClick={() => openModal("encryption-info")}
             title="End-to-end encrypted UI (mocked)"
-            className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+            className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium hover:opacity-80"
             style={{
               backgroundColor: "var(--bg-divider-pill)",
               color: "var(--text-secondary)",
@@ -72,7 +100,7 @@ export function Sidebar() {
           >
             <Lock className="mr-0.5 h-2.5 w-2.5" />
             E2EE
-          </span>
+          </button>
         </div>
 
         <div className="flex items-center gap-0.5">
@@ -118,6 +146,15 @@ export function Sidebar() {
           >
             <PenSquare className="h-4.5 w-4.5" />
           </button>
+
+          <Link
+            href="/settings"
+            title="Settings"
+            className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:opacity-80 md:hidden"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <Settings className="h-4 w-4" />
+          </Link>
         </div>
       </div>
 
@@ -129,10 +166,11 @@ export function Sidebar() {
         >
           <Search className="h-4 w-4 shrink-0" style={{ color: "var(--text-secondary)" }} />
           <input
+            id="sidebar-search-input"
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search"
+            placeholder="Search (Ctrl+K)"
             className="w-full bg-transparent text-sm outline-none"
             style={{ color: "var(--text-primary)" }}
           />
@@ -186,6 +224,54 @@ export function Sidebar() {
           </div>
         )}
       </div>
+
+      {/* Mobile bottom tab bar matching Signal mobile */}
+      <nav
+        aria-label="Mobile tabs"
+        className="grid grid-cols-3 border-t py-2 md:hidden"
+        style={{
+          backgroundColor: "var(--bg-rail)",
+          borderColor: "var(--border-subtle)",
+        }}
+      >
+        <div
+          className="flex flex-col items-center gap-0.5 text-[11px] font-semibold"
+          style={{ color: "var(--accent-blue)" }}
+        >
+          <MessageCircle className="h-5 w-5" />
+          <span>Chats</span>
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            openModal(
+              "coming-soon",
+              "Voice & Video Calls",
+              "Encrypted calls are simulated as Coming Soon."
+            )
+          }
+          className="flex flex-col items-center gap-0.5 text-[11px]"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          <Phone className="h-5 w-5" />
+          <span>Calls</span>
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            openModal(
+              "coming-soon",
+              "Stories",
+              "Encrypted Stories are simulated as Coming Soon."
+            )
+          }
+          className="flex flex-col items-center gap-0.5 text-[11px]"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          <CircleDot className="h-5 w-5" />
+          <span>Stories</span>
+        </button>
+      </nav>
     </section>
   );
 }

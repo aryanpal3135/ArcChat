@@ -1,9 +1,10 @@
 "use client";
 
-import { Info, Lock, Phone, Video } from "lucide-react";
+import { ArrowLeft, Info, Lock, Phone, Video } from "lucide-react";
 
 import { Avatar } from "@/components/common/Avatar";
 import { formatLastSeen, getDisplayName } from "@/lib/format";
+import { useChatStore } from "@/store/chatStore";
 import { useUiStore } from "@/store/uiStore";
 import type { Conversation, PresenceState } from "@/types";
 
@@ -18,8 +19,8 @@ export function ChatHeader({
   presence,
   typingUserIds,
 }: ChatHeaderProps) {
-  const addToast = useUiStore((s) => s.addToast);
   const openModal = useUiStore((s) => s.openModal);
+  const setActiveConversation = useChatStore((s) => s.setActiveConversation);
 
   const isGroup = conversation.type === "group";
   const title = isGroup
@@ -68,7 +69,17 @@ export function ChatHeader({
         borderColor: "var(--border-subtle)",
       }}
     >
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+        <button
+          type="button"
+          onClick={() => setActiveConversation(null)}
+          aria-label="Back to chats"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full md:hidden"
+          style={{ color: "var(--text-primary)" }}
+        >
+          <ArrowLeft className="h-5 w-5" />
+        </button>
+
         <Avatar
           name={title}
           color={avatarColor}
@@ -84,11 +95,15 @@ export function ChatHeader({
             >
               {title}
             </h2>
-            <Lock
-              aria-label="End-to-end encrypted"
-              className="h-3.5 w-3.5 shrink-0"
+            <button
+              type="button"
+              onClick={() => openModal("encryption-info")}
+              title="View encryption details"
+              className="shrink-0 hover:opacity-80"
               style={{ color: "var(--text-secondary)" }}
-            />
+            >
+              <Lock aria-label="End-to-end encrypted" className="h-3.5 w-3.5" />
+            </button>
           </div>
           <p
             className="truncate text-xs font-medium"
@@ -104,8 +119,14 @@ export function ChatHeader({
       <div className="flex items-center gap-1">
         <button
           type="button"
-          title="Voice call (coming soon)"
-          onClick={() => addToast("Calls coming soon")}
+          title="Voice call"
+          onClick={() =>
+            openModal(
+              "coming-soon",
+              "Voice Call",
+              "Encrypted voice calling is simulated as Coming Soon."
+            )
+          }
           className="flex h-9 w-9 items-center justify-center rounded-full transition hover:opacity-80"
           style={{ color: "var(--text-secondary)" }}
         >
@@ -114,8 +135,14 @@ export function ChatHeader({
 
         <button
           type="button"
-          title="Video call (coming soon)"
-          onClick={() => addToast("Video calls coming soon")}
+          title="Video call"
+          onClick={() =>
+            openModal(
+              "coming-soon",
+              "Video Call",
+              "Encrypted video calling is simulated as Coming Soon."
+            )
+          }
           className="flex h-9 w-9 items-center justify-center rounded-full transition hover:opacity-80"
           style={{ color: "var(--text-secondary)" }}
         >

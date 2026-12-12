@@ -1,6 +1,15 @@
 import type { ServerWsEvent, SocketConnectionStatus } from "@/types";
 
-const WS_BASE_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://127.0.0.1:8000/ws";
+function resolveWsBaseUrl(): string {
+  if (process.env.NEXT_PUBLIC_WS_URL) {
+    return process.env.NEXT_PUBLIC_WS_URL;
+  }
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+  // Automatically map https:// -> wss:// and http:// -> ws:// in production deploys
+  return `${apiUrl.replace(/^http/i, "ws").replace(/\/$/, "")}/ws`;
+}
+
+const WS_BASE_URL = resolveWsBaseUrl();
 
 type EventListener = (event: ServerWsEvent) => void;
 type StatusListener = (status: SocketConnectionStatus) => void;
