@@ -1,5 +1,7 @@
 import type { UserBrief } from "@/types";
 
+export const APP_NAME = "ArcChat";
+
 export function getDisplayName(
   user?: Pick<UserBrief, "display_name" | "username" | "phone_number" | "id"> | null
 ): string {

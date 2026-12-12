@@ -7,12 +7,17 @@ interface UiState {
   comingSoonTitle: string | null;
   toasts: ToastItem[];
   searchQuery: string;
+  unreadOnly: boolean;
+  theme: "light" | "dark";
   socketStatus: SocketConnectionStatus;
   openModal: (modal: ModalType, comingSoonTitle?: string) => void;
   closeModal: () => void;
   addToast: (message: string, variant?: ToastItem["variant"]) => void;
   removeToast: (id: string) => void;
   setSearchQuery: (query: string) => void;
+  toggleUnreadOnly: () => void;
+  toggleTheme: () => void;
+  setTheme: (theme: "light" | "dark") => void;
   setSocketStatus: (status: SocketConnectionStatus) => void;
 }
 
@@ -21,6 +26,8 @@ export const useUiStore = create<UiState>((set) => ({
   comingSoonTitle: null,
   toasts: [],
   searchQuery: "",
+  unreadOnly: false,
+  theme: "light",
   socketStatus: "disconnected",
 
   openModal: (modal, comingSoonTitle) =>
@@ -54,5 +61,9 @@ export const useUiStore = create<UiState>((set) => ({
     })),
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),
+  toggleUnreadOnly: () => set((state) => ({ unreadOnly: !state.unreadOnly })),
+  toggleTheme: () =>
+    set((state) => ({ theme: state.theme === "light" ? "dark" : "light" })),
+  setTheme: (theme) => set({ theme }),
   setSocketStatus: (socketStatus) => set({ socketStatus }),
 }));

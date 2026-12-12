@@ -45,6 +45,7 @@ interface ChatState {
   isLoadingConversations: boolean;
   isLoadingMessages: Record<number, boolean>;
   lastSyncedMessageId: number;
+  lastReadSentByConversation: Record<number, number>;
 
   fetchConversations: () => Promise<void>;
   fetchContacts: () => Promise<void>;
@@ -77,6 +78,7 @@ const initialState = {
   isLoadingConversations: false,
   isLoadingMessages: {} as Record<number, boolean>,
   lastSyncedMessageId: 0,
+  lastReadSentByConversation: {} as Record<number, number>,
 };
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -289,8 +291,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   markConversationRead: async (conversationId, upToMessageId) => {
     const conv = get().conversations[conversationId];
-    if (conv && conv.unread_count > 0) {
+    if (conv) {
+      const targetReadId = upToMessageId ?? conv.last_message_id ?? 0;
       set((state) => ({
+        lastReadSentByConversation: {
+          ...state.lastReadSentByConversation,
+          [conversationId]: Math.max(
+            state.lastReadSentByConversation[conversationId] ?? 0,
+            targetReadId
+          ),
+        },
         conversations: {
           ...state.conversations,
           [conversationId]: { ...conv, unread_count: 0 },
