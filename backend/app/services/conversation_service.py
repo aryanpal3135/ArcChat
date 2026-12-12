@@ -1,0 +1,308 @@
+from fastapi import HTTPException, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload, selectinload
+
+from app.models.conversation import Conversation, ConversationMember
+from app.models.message import Message
+from app.models.user import User
+from app.schemas.conversation import ConversationMemberOut, ConversationOut
+from app.schemas.message import MessageOut, MessagePageOut, ReplyPreviewOut, UserBriefOut
+
+
+def _user_label(user: User | None) -> str:
+    if user is None:
+        return "System"
+    return user.display_name or user.username or user.phone_number or f"User {user.id}"
+
+
+def compute_message_status(message: Message) -> str:
+    """Derive sender-side status from message_receipts.
+
+    Works uniformly for direct (1 receipt) and group (N receipts) chats:
+    a message is 'delivered' or 'read' only when ALL recipients have reached that state.
+    """
+    if message.type == "system":
+        return "sent"
+
+    receipts = message.receipts
+    if not receipts:
+        return "sent"
+
+    if all(r.read_at is not None for r in receipts):
+        return "read"
+    if all(r.delivered_at is not None for r in receipts):
+        return "delivered"
+    return "sent"
+
+
+def serialize_message(message: Message) -> MessageOut:
+    """Convert an ORM Message (with sender, receipts, reply_to loaded) to MessageOut."""
+    reply_preview = None
+    if message.reply_to is not None:
+        reply_preview = ReplyPreviewOut(
+            id=message.reply_to.id,
+            sender_id=message.reply_to.sender_id,
+            sender_name=_user_label(message.reply_to.sender),
+            body=message.reply_to.body,
+        )
+
+    return MessageOut(
+        id=message.id,
+        conversation_id=message.conversation_id,
+        sender_id=message.sender_id,
+        client_id=message.client_id,
+        type=message.type,
+        body=message.body,
+        reply_to_id=message.reply_to_id,
+        reply_to=reply_preview,
+        expires_at=message.expires_at,
+        created_at=message.created_at,
+        status=compute_message_status(message),
+        sender=UserBriefOut.model_validate(message.sender) if message.sender else None,
+    )
+
+
+def require_active_member(
+    db: Session,
+    conversation_id: int,
+    user_id: int,
+) -> tuple[Conversation, ConversationMember]:
+    """Verify the conversation exists and the user is currently an active member."""
+    conversation = db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found",
+        )
+
+    membership = db.scalar(
+        select(ConversationMember).where(
+            ConversationMember.conversation_id == conversation_id,
+            ConversationMember.user_id == user_id,
+            ConversationMember.left_at.is_(None),
+        )
+    )
+    if membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a member of this conversation",
+        )
+    return conversation, membership
+
+
+def compute_unread_count(db: Session, conversation_id: int, membership: ConversationMember) -> int:
+    """Count non-system messages sent by others after this member's last_read_message_id."""
+    filters = [
+        Message.conversation_id == conversation_id,
+        Message.sender_id.is_not(None),
+        Message.sender_id != membership.user_id,
+    ]
+    if membership.last_read_message_id is not None:
+        filters.append(Message.id > membership.last_read_message_id)
+
+    count = db.scalar(select(func.count(Message.id)).where(*filters))
+    return int(count or 0)
+
+
+def _load_conversation_full(db: Session, conversation_id: int) -> Conversation:
+    stmt = (
+        select(Conversation)
+        .options(
+            selectinload(Conversation.members).joinedload(ConversationMember.user),
+            joinedload(Conversation.last_message).joinedload(Message.sender),
+            joinedload(Conversation.last_message).selectinload(Message.receipts),
+            joinedload(Conversation.last_message)
+            .joinedload(Message.reply_to)
+            .joinedload(Message.sender),
+        )
+        .where(Conversation.id == conversation_id)
+    )
+    return db.scalar(stmt)
+
+
+def build_conversation_out(
+    db: Session,
+    conversation: Conversation,
+    current_user_id: int,
+    my_membership: ConversationMember,
+) -> ConversationOut:
+    """Assemble ConversationOut with unread count, last message, and direct chat peer info."""
+    active_members = [m for m in conversation.members if m.left_at is None]
+    active_members.sort(key=lambda m: (m.joined_at, m.id))
+
+    other_user = None
+    if conversation.type == "direct":
+        for member in active_members:
+            if member.user_id != current_user_id:
+                other_user = UserBriefOut.model_validate(member.user)
+                break
+
+    last_message_out = (
+        serialize_message(conversation.last_message)
+        if conversation.last_message is not None
+        else None
+    )
+
+    members_out = [
+        ConversationMemberOut(
+            id=m.id,
+            user_id=m.user_id,
+            role=m.role,
+            last_read_message_id=m.last_read_message_id,
+            joined_at=m.joined_at,
+            left_at=m.left_at,
+            user=UserBriefOut.model_validate(m.user),
+        )
+        for m in active_members
+    ]
+
+    return ConversationOut(
+        id=conversation.id,
+        type=conversation.type,
+        direct_key=conversation.direct_key,
+        name=conversation.name,
+        avatar_url=conversation.avatar_url,
+        created_by=conversation.created_by,
+        last_message_id=conversation.last_message_id,
+        last_activity_at=conversation.last_activity_at,
+        created_at=conversation.created_at,
+        unread_count=compute_unread_count(db, conversation.id, my_membership),
+        last_message=last_message_out,
+        other_user=other_user,
+        members=members_out,
+    )
+
+
+def list_conversations(db: Session, current_user: User) -> list[ConversationOut]:
+    """Return all active conversations for the user, sorted by most recent activity."""
+    stmt = (
+        select(Conversation, ConversationMember)
+        .join(
+            ConversationMember,
+            ConversationMember.conversation_id == Conversation.id,
+        )
+        .options(
+            selectinload(Conversation.members).joinedload(ConversationMember.user),
+            joinedload(Conversation.last_message).joinedload(Message.sender),
+            joinedload(Conversation.last_message).selectinload(Message.receipts),
+            joinedload(Conversation.last_message)
+            .joinedload(Message.reply_to)
+            .joinedload(Message.sender),
+        )
+        .where(
+            ConversationMember.user_id == current_user.id,
+            ConversationMember.left_at.is_(None),
+        )
+        .order_by(Conversation.last_activity_at.desc(), Conversation.id.desc())
+    )
+
+    rows = db.execute(stmt).unique().all()
+    return [
+        build_conversation_out(db, conv, current_user.id, membership)
+        for conv, membership in rows
+    ]
+
+
+def get_or_create_direct_conversation(
+    db: Session,
+    current_user: User,
+    target_user_id: int,
+) -> ConversationOut:
+    """Get an existing 1:1 conversation or create a new one using direct_key."""
+    if target_user_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot create a direct conversation with yourself",
+        )
+
+    target_user = db.get(User, target_user_id)
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Target user not found",
+        )
+
+    smaller_id = min(current_user.id, target_user_id)
+    larger_id = max(current_user.id, target_user_id)
+    direct_key = f"{smaller_id}:{larger_id}"
+
+    conversation = db.scalar(select(Conversation).where(Conversation.direct_key == direct_key))
+
+    if conversation is None:
+        conversation = Conversation(
+            type="direct",
+            direct_key=direct_key,
+            created_by=current_user.id,
+        )
+        db.add(conversation)
+        db.flush()
+
+        db.add_all(
+            [
+                ConversationMember(
+                    conversation_id=conversation.id,
+                    user_id=current_user.id,
+                    role="member",
+                ),
+                ConversationMember(
+                    conversation_id=conversation.id,
+                    user_id=target_user_id,
+                    role="member",
+                ),
+            ]
+        )
+        db.commit()
+
+    full_conv = _load_conversation_full(db, conversation.id)
+    my_membership = next(
+        m for m in full_conv.members if m.user_id == current_user.id and m.left_at is None
+    )
+    return build_conversation_out(db, full_conv, current_user.id, my_membership)
+
+
+def get_conversation_detail(
+    db: Session,
+    current_user: User,
+    conversation_id: int,
+) -> ConversationOut:
+    """Return full details for a single conversation the user belongs to."""
+    _conv, my_membership = require_active_member(db, conversation_id, current_user.id)
+    full_conv = _load_conversation_full(db, conversation_id)
+    return build_conversation_out(db, full_conv, current_user.id, my_membership)
+
+
+def get_conversation_messages(
+    db: Session,
+    current_user: User,
+    conversation_id: int,
+    before_id: int | None,
+    limit: int,
+) -> MessagePageOut:
+    """Return messages in chronological order, paginating backward with before_id."""
+    require_active_member(db, conversation_id, current_user.id)
+
+    stmt = (
+        select(Message)
+        .options(
+            joinedload(Message.sender),
+            selectinload(Message.receipts),
+            joinedload(Message.reply_to).joinedload(Message.sender),
+        )
+        .where(Message.conversation_id == conversation_id)
+    )
+    if before_id is not None:
+        stmt = stmt.where(Message.id < before_id)
+
+    # Fetch limit + 1 newest rows so we know whether older history exists
+    stmt = stmt.order_by(Message.id.desc()).limit(limit + 1)
+    rows = list(db.scalars(stmt).unique().all())
+
+    has_more = len(rows) > limit
+    page_rows = rows[:limit]
+    # Reverse back to oldest -> newest for natural chat thread rendering
+    page_rows.reverse()
+
+    return MessagePageOut(
+        items=[serialize_message(msg) for msg in page_rows],
+        has_more=has_more,
+    )

@@ -38,12 +38,15 @@ def db_session():
 
 
 @pytest.fixture()
-def client(db_session):
+def client(db_session, monkeypatch):
     """FastAPI TestClient wired to the isolated in-memory database."""
     session, _engine = db_session
 
     def override_get_db():
         yield session
+
+    monkeypatch.setattr("app.main.Base.metadata.create_all", lambda **_kw: None)
+    monkeypatch.setattr("app.main.seed_database", lambda _db: False)
 
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as test_client:
