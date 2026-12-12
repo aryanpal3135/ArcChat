@@ -38,6 +38,7 @@ interface ChatState {
   conversationOrder: number[];
   messagesByConversation: Record<number, Message[]>;
   hasMoreByConversation: Record<number, boolean>;
+  loadedHistoryByConversation: Record<number, boolean>;
   typingByConversation: Record<number, number[]>;
   presenceByUser: Record<number, PresenceState>;
   activeConversationId: number | null;
@@ -90,6 +91,7 @@ const initialState = {
   conversationOrder: [] as number[],
   messagesByConversation: {} as Record<number, Message[]>,
   hasMoreByConversation: {} as Record<number, boolean>,
+  loadedHistoryByConversation: {} as Record<number, boolean>,
   typingByConversation: {} as Record<number, number[]>,
   presenceByUser: {} as Record<number, PresenceState>,
   activeConversationId: null as number | null,
@@ -249,19 +251,42 @@ export const useChatStore = create<ChatState>((set, get) => ({
     try {
       const page = await conversationsApi.getMessages(conversationId, { limit: 30 });
       set((state) => {
+        const existing = state.messagesByConversation[conversationId] ?? [];
+        // Merge fetched history with any WS/optimistic messages received before opening the chat
+        const merged = [...page.items];
+        for (const msg of existing) {
+          if (!merged.some((m) => m.id === msg.id || m.client_id === msg.client_id)) {
+            merged.push(msg);
+          }
+        }
+        merged.sort((a, b) => {
+          if (a.id > 0 && b.id > 0) return a.id - b.id;
+          if (a.id > 0 && b.id <= 0) return -1;
+          if (a.id <= 0 && b.id > 0) return 1;
+          return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+        });
+
+        const latestPersisted = merged.filter((m) => !m.isOptimistic && m.id > 0);
         const latestId =
-          page.items.length > 0
-            ? Math.max(state.lastSyncedMessageId, page.items[page.items.length - 1].id)
+          latestPersisted.length > 0
+            ? Math.max(
+                state.lastSyncedMessageId,
+                latestPersisted[latestPersisted.length - 1].id
+              )
             : state.lastSyncedMessageId;
 
         return {
           messagesByConversation: {
             ...state.messagesByConversation,
-            [conversationId]: page.items,
+            [conversationId]: merged,
           },
           hasMoreByConversation: {
             ...state.hasMoreByConversation,
             [conversationId]: page.has_more,
+          },
+          loadedHistoryByConversation: {
+            ...state.loadedHistoryByConversation,
+            [conversationId]: true,
           },
           lastSyncedMessageId: latestId,
           isLoadingMessages: { ...state.isLoadingMessages, [conversationId]: false },

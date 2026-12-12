@@ -4,8 +4,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, Lock } from "lucide-react";
 
 import { MessageBubble } from "@/components/chat/MessageBubble";
+import { Avatar } from "@/components/common/Avatar";
 import { formatDateDivider, getDisplayName } from "@/lib/format";
-import type { ConversationMember, Message } from "@/types";
+import type { Conversation, Message } from "@/types";
 
 const GROUP_WINDOW_MS = 3 * 60 * 1000;
 
@@ -29,28 +30,31 @@ function canGroupMessages(prev: Message | undefined, curr: Message): boolean {
 }
 
 interface MessageListProps {
-  conversationId: number;
-  isGroup: boolean;
+  conversation: Conversation;
   messages: Message[];
   hasMore: boolean;
+  hasLoadedHistory: boolean;
   isLoading: boolean;
   currentUserId: number;
   typingUserIds: number[];
-  members: ConversationMember[];
   onLoadOlder: () => void;
+  onReply: (message: Message) => void;
 }
 
 export function MessageList({
-  conversationId,
-  isGroup,
+  conversation,
   messages,
   hasMore,
+  hasLoadedHistory,
   isLoading,
   currentUserId,
   typingUserIds,
-  members,
   onLoadOlder,
+  onReply,
 }: MessageListProps) {
+  const conversationId = conversation.id;
+  const isGroup = conversation.type === "group";
+  const members = conversation.members;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const isNearBottomRef = useRef(true);
   const [showJumpButton, setShowJumpButton] = useState(false);
@@ -60,6 +64,7 @@ export function MessageList({
   const prevConversationRef = useRef<number | null>(null);
   const prevMessageCountRef = useRef(0);
   const prevFirstIdRef = useRef<number | null>(null);
+  const prevLoadedHistoryRef = useRef(false);
 
   function scrollToBottom(behavior: ScrollBehavior = "auto") {
     const el = containerRef.current;
@@ -76,6 +81,7 @@ export function MessageList({
       prevMessageCountRef.current = 0;
       prevFirstIdRef.current = null;
       prevScrollRef.current = null;
+      prevLoadedHistoryRef.current = false;
       isNearBottomRef.current = true;
       setShowJumpButton(false);
     }
@@ -88,6 +94,7 @@ export function MessageList({
     const firstId = messages[0]?.id ?? null;
     const prevFirstId = prevFirstIdRef.current;
     const prevCount = prevMessageCountRef.current;
+    const justFinishedInitialHistory = !prevLoadedHistoryRef.current && hasLoadedHistory;
 
     // 1. Older messages were prepended at the top -> preserve scroll offset
     if (
@@ -99,7 +106,7 @@ export function MessageList({
       const heightDiff = el.scrollHeight - prevScrollRef.current.height;
       el.scrollTop = prevScrollRef.current.top + heightDiff;
       prevScrollRef.current = null;
-    } else if (prevCount === 0 && messages.length > 0) {
+    } else if ((prevCount === 0 || justFinishedInitialHistory) && messages.length > 0) {
       // 2. Initial messages loaded for this conversation -> snap to bottom
       el.scrollTop = el.scrollHeight;
       isNearBottomRef.current = true;
@@ -117,7 +124,8 @@ export function MessageList({
 
     prevMessageCountRef.current = messages.length;
     prevFirstIdRef.current = firstId;
-  }, [messages, currentUserId]);
+    prevLoadedHistoryRef.current = hasLoadedHistory;
+  }, [messages, currentUserId, hasLoadedHistory]);
 
   function handleScroll() {
     const el = containerRef.current;
@@ -161,15 +169,42 @@ export function MessageList({
           </p>
         )}
 
-        {!hasMore && (
-          <div className="mx-auto mb-5 flex max-w-sm items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-center text-xs"
-            style={{
-              backgroundColor: "var(--bg-divider-pill)",
-              color: "var(--text-secondary)",
-            }}
-          >
-            <Lock className="h-3.5 w-3.5 shrink-0" />
-            <span>Messages in this chat are end-to-end encrypted</span>
+        {!hasMore && hasLoadedHistory && (
+          <div className="mx-auto mb-5 flex max-w-sm flex-col items-center text-center">
+            {!isGroup && conversation.other_user && (
+              <div
+                className="mb-3 flex w-full flex-col items-center rounded-2xl border px-5 py-4"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                <Avatar
+                  name={getDisplayName(conversation.other_user)}
+                  color={conversation.other_user.avatar_color}
+                  imageUrl={conversation.other_user.avatar_url}
+                  size="xl"
+                />
+                <h3 className="mt-2.5 text-base font-semibold">
+                  {getDisplayName(conversation.other_user)}
+                </h3>
+                <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                  {conversation.other_user.username
+                    ? `@${conversation.other_user.username}`
+                    : conversation.other_user.phone_number}
+                </p>
+              </div>
+            )}
+            <div
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs"
+              style={{
+                backgroundColor: "var(--bg-divider-pill)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              <span>Messages in this chat are end-to-end encrypted</span>
+            </div>
           </div>
         )}
 
@@ -212,6 +247,7 @@ export function MessageList({
                   isGroup={isGroup}
                   isFirstInGroup={isFirstInGroup}
                   isLastInGroup={isLastInGroup}
+                  onReply={onReply}
                 />
               </div>
             );

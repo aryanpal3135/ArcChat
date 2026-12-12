@@ -1,8 +1,12 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { Copy, MoreHorizontal, Reply } from "lucide-react";
+
 import { MessageTicks } from "@/components/chat/MessageTicks";
 import { Avatar } from "@/components/common/Avatar";
 import { formatTime, getDisplayName } from "@/lib/format";
+import { useUiStore } from "@/store/uiStore";
 import type { Message } from "@/types";
 
 const SENDER_NAME_COLORS: Record<string, string> = {
@@ -21,6 +25,7 @@ interface MessageBubbleProps {
   isGroup: boolean;
   isFirstInGroup: boolean;
   isLastInGroup: boolean;
+  onReply: (message: Message) => void;
 }
 
 export function MessageBubble({
@@ -29,7 +34,23 @@ export function MessageBubble({
   isGroup,
   isFirstInGroup,
   isLastInGroup,
+  onReply,
 }: MessageBubbleProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const addToast = useUiStore((s) => s.addToast);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function handleOutside(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [menuOpen]);
+
   if (message.type === "system") {
     return (
       <div className="my-2 flex justify-center">
@@ -46,7 +67,6 @@ export function MessageBubble({
     );
   }
 
-  // Signal-style corner rounding: tighten inner corners for consecutive grouped bubbles
   const bubbleRadius = isOwn
     ? [
         "rounded-2xl",
@@ -63,13 +83,90 @@ export function MessageBubble({
   const senderColor =
     SENDER_NAME_COLORS[message.sender?.avatar_color ?? "blue"] ?? "#2c6bed";
 
+  async function handleCopy() {
+    setMenuOpen(false);
+    try {
+      await navigator.clipboard.writeText(message.body);
+      addToast("Copied text", "info");
+    } catch {
+      addToast("Could not copy text", "error");
+    }
+  }
+
+  const actionMenu = (
+    <div ref={menuRef} className="relative flex shrink-0 items-center self-center">
+      <button
+        type="button"
+        aria-label="Message actions"
+        onClick={() => setMenuOpen((v) => !v)}
+        className={`flex h-7 w-7 items-center justify-center rounded-full transition hover:opacity-100 ${
+          menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-80"
+        }`}
+        style={{
+          color: "var(--text-secondary)",
+          backgroundColor: menuOpen ? "var(--bg-surface-hover)" : "transparent",
+        }}
+      >
+        <MoreHorizontal className="h-4 w-4" />
+      </button>
+
+      {menuOpen && (
+        <div
+          className={`absolute bottom-8 z-30 w-36 rounded-xl border p-1 shadow-lg ${
+            isOwn ? "right-0" : "left-0"
+          }`}
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+            color: "var(--text-primary)",
+          }}
+        >
+          {!message.isOptimistic && (
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                onReply(message);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition hover:opacity-80"
+              style={{ backgroundColor: "transparent" }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = "var(--bg-surface-hover)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = "transparent";
+              }}
+            >
+              <Reply className="h-3.5 w-3.5" />
+              Reply
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition hover:opacity-80"
+            style={{ backgroundColor: "transparent" }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = "var(--bg-surface-hover)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = "transparent";
+            }}
+          >
+            <Copy className="h-3.5 w-3.5" />
+            Copy text
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div
-      className={`flex items-end gap-2 ${isOwn ? "justify-end" : "justify-start"} ${
+      className={`group flex items-end gap-1.5 ${isOwn ? "justify-end" : "justify-start"} ${
         isFirstInGroup ? "mt-2.5" : "mt-0.5"
       }`}
     >
-      {/* In group chats, show sender avatar beside the last bubble in a consecutive run */}
       {!isOwn && isGroup && (
         <div className="w-7 shrink-0">
           {isLastInGroup && (
@@ -82,6 +179,8 @@ export function MessageBubble({
           )}
         </div>
       )}
+
+      {isOwn && actionMenu}
 
       <div
         className={`max-w-[72%] px-3.5 py-2 shadow-2xs ${bubbleRadius}`}
@@ -130,6 +229,8 @@ export function MessageBubble({
           </span>
         </div>
       </div>
+
+      {!isOwn && actionMenu}
     </div>
   );
 }

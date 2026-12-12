@@ -1,16 +1,23 @@
 "use client";
 
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
-import { SendHorizontal, Smile } from "lucide-react";
+import { SendHorizontal, Smile, X } from "lucide-react";
+
+import { getDisplayName } from "@/lib/format";
+import type { Message } from "@/types";
 
 interface ComposerProps {
   conversationId: number;
+  replyTo: Message | null;
+  onCancelReply: () => void;
   onSend: (body: string) => void;
   onTypingChange: (isTyping: boolean) => void;
 }
 
 export function Composer({
   conversationId,
+  replyTo,
+  onCancelReply,
   onSend,
   onTypingChange,
 }: ComposerProps) {
@@ -86,6 +93,34 @@ export function Composer({
         borderColor: "var(--border-subtle)",
       }}
     >
+      {replyTo && (
+        <div
+          className="mb-2 flex items-center justify-between rounded-xl border-l-4 px-3 py-2 text-xs"
+          style={{
+            backgroundColor: "var(--bg-sidebar)",
+            borderColor: "var(--accent-blue)",
+          }}
+        >
+          <div className="min-w-0">
+            <p className="font-semibold" style={{ color: "var(--accent-blue)" }}>
+              Replying to {getDisplayName(replyTo.sender)}
+            </p>
+            <p className="truncate" style={{ color: "var(--text-secondary)" }}>
+              {replyTo.body}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onCancelReply}
+            aria-label="Cancel reply"
+            className="ml-2 shrink-0 rounded-full p-1 hover:opacity-75"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       <div className="flex items-end gap-2.5">
         <div
           className="flex flex-1 items-end gap-2 rounded-3xl px-4 py-2"

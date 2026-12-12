@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Lock, MessageSquareLock } from "lucide-react";
 
 import { ChatHeader } from "@/components/chat/ChatHeader";
@@ -9,16 +9,21 @@ import { MessageList } from "@/components/chat/MessageList";
 import { APP_NAME } from "@/lib/format";
 import { useAuthStore } from "@/store/authStore";
 import { useChatStore } from "@/store/chatStore";
+import type { Message } from "@/types";
 
 const EMPTY_MESSAGES: never[] = [];
 const EMPTY_TYPING: number[] = [];
 
 export function ChatPane() {
+  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const user = useAuthStore((s) => s.user);
   const activeConversationId = useChatStore((s) => s.activeConversationId);
   const conversations = useChatStore((s) => s.conversations);
   const messagesByConversation = useChatStore((s) => s.messagesByConversation);
   const hasMoreByConversation = useChatStore((s) => s.hasMoreByConversation);
+  const loadedHistoryByConversation = useChatStore(
+    (s) => s.loadedHistoryByConversation
+  );
   const isLoadingMessages = useChatStore((s) => s.isLoadingMessages);
   const typingByConversation = useChatStore((s) => s.typingByConversation);
   const presenceByUser = useChatStore((s) => s.presenceByUser);
@@ -41,9 +46,13 @@ export function ChatPane() {
 
   const hasLoadedOnce =
     activeConversationId !== null &&
-    messagesByConversation[activeConversationId] !== undefined;
+    loadedHistoryByConversation[activeConversationId] === true;
 
-  // Fetch initial history whenever a conversation is opened for the first time
+  // Clear reply target and fetch initial history when switching chats
+  useEffect(() => {
+    setReplyingTo(null);
+  }, [activeConversationId]);
+
   useEffect(() => {
     if (activeConversationId !== null && !hasLoadedOnce) {
       void loadMessages(activeConversationId);
@@ -169,20 +178,25 @@ export function ChatPane() {
       />
 
       <MessageList
-        conversationId={activeConversation.id}
-        isGroup={activeConversation.type === "group"}
+        conversation={activeConversation}
         messages={messages}
         hasMore={hasMoreByConversation[activeConversation.id] ?? false}
+        hasLoadedHistory={hasLoadedOnce}
         isLoading={isLoadingMessages[activeConversation.id] ?? false}
         currentUserId={user.id}
         typingUserIds={typingUserIds}
-        members={activeConversation.members}
         onLoadOlder={() => void loadOlderMessages(activeConversation.id)}
+        onReply={(msg) => setReplyingTo(msg)}
       />
 
       <Composer
         conversationId={activeConversation.id}
-        onSend={(body) => sendMessage(activeConversation.id, body, user)}
+        replyTo={replyingTo}
+        onCancelReply={() => setReplyingTo(null)}
+        onSend={(body) => {
+          sendMessage(activeConversation.id, body, user, replyingTo);
+          setReplyingTo(null);
+        }}
         onTypingChange={(isTyping) => sendTyping(activeConversation.id, isTyping)}
       />
     </section>
