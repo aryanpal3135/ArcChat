@@ -130,20 +130,82 @@ def require_active_member(
     return conversation, membership
 
 
+def _batch_unread_counts(db: Session, user_id: int, conversation_ids: list[int]) -> dict[int, int]:
+    """Compute unread counts for all given conversations in a single GROUP BY query."""
+    if not conversation_ids:
+        return {}
+
+    now = utc_now()
+    hidden_msg_ids = select(MessageDeletion.message_id).where(
+        MessageDeletion.user_id == user_id
+    )
+    stmt = (
+        select(Message.conversation_id, func.count(Message.id))
+        .join(
+            ConversationMember,
+            (ConversationMember.conversation_id == Message.conversation_id)
+            & (ConversationMember.user_id == user_id),
+        )
+        .where(
+            Message.conversation_id.in_(conversation_ids),
+            ConversationMember.left_at.is_(None),
+            Message.sender_id.is_not(None),
+            Message.sender_id != user_id,
+            Message.is_deleted.is_(False),
+            ~Message.id.in_(hidden_msg_ids),
+            or_(Message.expires_at.is_(None), Message.expires_at > now),
+            Message.id > func.coalesce(ConversationMember.last_read_message_id, 0),
+        )
+        .group_by(Message.conversation_id)
+    )
+    return {cid: int(cnt) for cid, cnt in db.execute(stmt).all()}
+
+
+def _fetch_hidden_message_ids(
+    db: Session, user_id: int, candidate_ids: list[int]
+) -> set[int]:
+    """Fetch which of candidate_ids were deleted-for-me by user_id in one query."""
+    if not candidate_ids:
+        return set()
+    stmt = select(MessageDeletion.message_id).where(
+        MessageDeletion.user_id == user_id,
+        MessageDeletion.message_id.in_(candidate_ids),
+    )
+    return set(db.scalars(stmt).all())
+
+
+def _find_latest_visible_message(
+    db: Session, conversation_id: int, user_id: int
+) -> Message | None:
+    """Fallback when the conversation's last_message was deleted-for-me or expired."""
+    now = utc_now()
+    hidden_msg_ids = select(MessageDeletion.message_id).where(
+        MessageDeletion.user_id == user_id
+    )
+    stmt = (
+        select(Message)
+        .options(
+            joinedload(Message.sender),
+            selectinload(Message.receipts),
+            selectinload(Message.reactions),
+            joinedload(Message.reply_to).joinedload(Message.sender),
+        )
+        .where(
+            Message.conversation_id == conversation_id,
+            ~Message.id.in_(hidden_msg_ids),
+            or_(Message.expires_at.is_(None), Message.expires_at > now),
+        )
+        .order_by(Message.id.desc())
+        .limit(1)
+    )
+    return db.scalar(stmt)
+
+
 def compute_unread_count(db: Session, conversation_id: int, membership: ConversationMember) -> int:
     """Count active non-system messages sent by others after last_read_message_id."""
-    now = utc_now()
-    filters = [
-        Message.conversation_id == conversation_id,
-        Message.sender_id.is_not(None),
-        Message.sender_id != membership.user_id,
-        or_(Message.expires_at.is_(None), Message.expires_at > now),
-    ]
-    if membership.last_read_message_id is not None:
-        filters.append(Message.id > membership.last_read_message_id)
-
-    count = db.scalar(select(func.count(Message.id)).where(*filters))
-    return int(count or 0)
+    return _batch_unread_counts(db, membership.user_id, [conversation_id]).get(
+        conversation_id, 0
+    )
 
 
 def _load_conversation_full(db: Session, conversation_id: int) -> Conversation:
@@ -174,6 +236,8 @@ def build_conversation_out(
     conversation: Conversation,
     current_user_id: int,
     my_membership: ConversationMember,
+    precomputed_unread: int | None = None,
+    precomputed_hidden_ids: set[int] | None = None,
 ) -> ConversationOut:
     """Assemble ConversationOut with unread count, last message, and direct chat peer info."""
     active_members = [m for m in conversation.members if m.left_at is None]
@@ -186,43 +250,41 @@ def build_conversation_out(
                 other_user = UserBriefOut.model_validate(member.user)
                 break
 
-    hidden_last = (
-        conversation.last_message is not None
-        and db.scalar(
-            select(MessageDeletion.id).where(
-                MessageDeletion.message_id == conversation.last_message.id,
-                MessageDeletion.user_id == current_user_id,
+    if precomputed_hidden_ids is None:
+        candidates = [
+            mid
+            for mid in (
+                conversation.last_message.id if conversation.last_message else None,
+                conversation.pinned_message.id if conversation.pinned_message else None,
             )
-        )
-        is not None
-    )
+            if mid is not None
+        ]
+        hidden_ids = _fetch_hidden_message_ids(db, current_user_id, candidates)
+    else:
+        hidden_ids = precomputed_hidden_ids
 
-    last_message_out = (
-        serialize_message(conversation.last_message)
-        if conversation.last_message is not None
-        and not hidden_last
-        and not _is_message_expired(conversation.last_message)
-        else None
-    )
+    last_msg = conversation.last_message
+    if last_msg is not None and (
+        last_msg.id in hidden_ids or _is_message_expired(last_msg)
+    ):
+        last_msg = _find_latest_visible_message(db, conversation.id, current_user_id)
 
-    hidden_pinned = (
-        conversation.pinned_message is not None
-        and db.scalar(
-            select(MessageDeletion.id).where(
-                MessageDeletion.message_id == conversation.pinned_message.id,
-                MessageDeletion.user_id == current_user_id,
-            )
-        )
-        is not None
-    )
+    last_message_out = serialize_message(last_msg) if last_msg is not None else None
 
+    pinned_msg = conversation.pinned_message
     pinned_message_out = (
-        serialize_message(conversation.pinned_message)
-        if conversation.pinned_message is not None
-        and not hidden_pinned
-        and not conversation.pinned_message.is_deleted
-        and not _is_message_expired(conversation.pinned_message)
+        serialize_message(pinned_msg)
+        if pinned_msg is not None
+        and pinned_msg.id not in hidden_ids
+        and not pinned_msg.is_deleted
+        and not _is_message_expired(pinned_msg)
         else None
+    )
+
+    unread = (
+        precomputed_unread
+        if precomputed_unread is not None
+        else compute_unread_count(db, conversation.id, my_membership)
     )
 
     members_out = [
@@ -246,11 +308,11 @@ def build_conversation_out(
         avatar_url=conversation.avatar_url,
         disappearing_seconds=conversation.disappearing_seconds,
         created_by=conversation.created_by,
-        last_message_id=conversation.last_message_id,
+        last_message_id=last_msg.id if last_msg is not None else None,
         pinned_message_id=conversation.pinned_message_id if pinned_message_out else None,
         last_activity_at=conversation.last_activity_at,
         created_at=conversation.created_at,
-        unread_count=compute_unread_count(db, conversation.id, my_membership),
+        unread_count=unread,
         last_message=last_message_out,
         pinned_message=pinned_message_out,
         other_user=other_user,
@@ -289,8 +351,26 @@ def list_conversations(db: Session, current_user: User) -> list[ConversationOut]
     )
 
     rows = db.execute(stmt).unique().all()
+    conv_ids = [conv.id for conv, _m in rows]
+    unread_map = _batch_unread_counts(db, current_user.id, conv_ids)
+
+    candidate_msg_ids = [
+        mid
+        for conv, _m in rows
+        for mid in (conv.last_message_id, conv.pinned_message_id)
+        if mid is not None
+    ]
+    hidden_ids = _fetch_hidden_message_ids(db, current_user.id, candidate_msg_ids)
+
     return [
-        build_conversation_out(db, conv, current_user.id, membership)
+        build_conversation_out(
+            db,
+            conv,
+            current_user.id,
+            membership,
+            precomputed_unread=unread_map.get(conv.id, 0),
+            precomputed_hidden_ids=hidden_ids,
+        )
         for conv, membership in rows
     ]
 

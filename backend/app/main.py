@@ -2,7 +2,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 import app.models  # noqa: F401 - ensures all ORM models register on Base.metadata
 from app.core.config import settings
@@ -35,7 +34,6 @@ app.add_middleware(
 )
 
 uploads.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=str(uploads.UPLOAD_DIR)), name="uploads")
 
 app.include_router(auth.router)
 app.include_router(users.router)

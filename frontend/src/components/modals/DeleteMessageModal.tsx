@@ -11,7 +11,6 @@ export function DeleteMessageModal() {
   const user = useAuthStore((s) => s.user);
   const message = useUiStore((s) => s.deletingMessage);
   const closeModal = useUiStore((s) => s.closeModal);
-  const addToast = useUiStore((s) => s.addToast);
   const deleteMessage = useChatStore((s) => s.deleteMessage);
 
   if (!user || !message) return null;
@@ -25,10 +24,6 @@ export function DeleteMessageModal() {
   function handleDelete(forEveryone: boolean) {
     if (!message) return;
     deleteMessage(message.id, forEveryone);
-    addToast(
-      forEveryone ? "Message deleted for everyone" : "Message deleted for you",
-      "info"
-    );
     closeModal();
   }
 

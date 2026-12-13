@@ -9,6 +9,7 @@ from app.core.database import Base
 from app.core.deps import get_db
 from app.main import app
 from app.realtime.manager import manager
+from app.routers import uploads
 from app.seed import seed_database
 
 
@@ -166,3 +167,49 @@ def test_edit_pin_and_delete_messages(client):
     conv_after = client.get(f"/conversations/{conv_id}", headers=demo_headers).json()
     assert conv_after["pinned_message_id"] is None
     assert conv_after["pinned_message"] is None
+
+
+def test_upload_xss_blocked_and_delete_for_me_last_message_fallback(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(uploads, "UPLOAD_DIR", tmp_path)
+    demo_token, _ = _login_phone(client, "+911234567890")
+    priya_token, priya_id = _login_phone(client, "+919876543210")
+    demo_headers = {"Authorization": f"Bearer {demo_token}"}
+    priya_headers = {"Authorization": f"Bearer {priya_token}"}
+
+    # Block HTML / SVG uploads to prevent Stored XSS
+    for bad_name, mime in [("evil.html", "text/html"), ("xss.svg", "image/svg+xml")]:
+        bad_res = client.post(
+            "/uploads",
+            headers=demo_headers,
+            files={"file": (bad_name, b"<script>alert(1)</script>", mime)},
+        )
+        assert bad_res.status_code == 400
+
+    # Non-image file gets nosniff + Content-Disposition: attachment
+    pdf_res = client.post(
+        "/uploads",
+        headers=demo_headers,
+        files={"file": ("notes.pdf", b"%PDF-1.4 sample", "application/pdf")},
+    )
+    assert pdf_res.status_code == 200
+    dl = client.get(pdf_res.json()["attachment_url"])
+    assert dl.status_code == 200
+    assert dl.headers.get("x-content-type-options") == "nosniff"
+    assert "attachment" in dl.headers.get("content-disposition", "")
+
+    # Delete-for-me on latest message falls back to previous visible message in GET /conversations
+    convs = client.get("/conversations", headers=priya_headers).json()
+    dm_priya = next(c for c in convs if c["type"] == "direct" and c["other_user"]["username"] == "aryan")
+    conv_id = dm_priya["id"]
+    msgs = client.get(f"/conversations/{conv_id}/messages", headers=priya_headers).json()["items"]
+    latest_id = msgs[-1]["id"]
+    prev_id = msgs[-2]["id"]
+
+    with client.websocket_connect(f"/ws?token={priya_token}") as ws_priya:
+        ws_priya.send_json(
+            {"type": "message.delete", "data": {"message_id": latest_id, "for_everyone": False}}
+        )
+        _recv_until(ws_priya, "message.deleted")
+
+    refreshed = client.get(f"/conversations/{conv_id}", headers=priya_headers).json()
+    assert refreshed["last_message"]["id"] == prev_id

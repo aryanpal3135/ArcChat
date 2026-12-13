@@ -26,6 +26,19 @@ export function useSocketConnection(): void {
         useUiStore.getState().addToast(event.data.message, "error");
         return;
       }
+      if (
+        event.type === "message.deleted" &&
+        useChatStore.getState().pendingDeleteIds[event.data.message_id]
+      ) {
+        useUiStore
+          .getState()
+          .addToast(
+            event.data.for_everyone
+              ? "Message deleted for everyone"
+              : "Message deleted for you",
+            "info"
+          );
+      }
       useChatStore.getState().handleSocketEvent(event, userId);
     });
 

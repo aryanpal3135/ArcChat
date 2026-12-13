@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Signal Web",
-  description: "Signal Desktop Clone built with Next.js, FastAPI, and WebSockets",
+  title: "ArcChat",
+  description: "End-to-end messaging web client modeled after Signal",
 };
 
 export default function RootLayout({

@@ -35,9 +35,11 @@ interface MessageListProps {
   hasMore: boolean;
   hasLoadedHistory: boolean;
   isLoading: boolean;
+  loadError: string | null;
   currentUserId: number;
   typingUserIds: number[];
   onLoadOlder: () => void;
+  onRetryLoad: () => void;
   onReply: (message: Message) => void;
   onEdit: (message: Message) => void;
   onPin: (messageId: number | null) => void;
@@ -50,9 +52,11 @@ export function MessageList({
   hasMore,
   hasLoadedHistory,
   isLoading,
+  loadError,
   currentUserId,
   typingUserIds,
   onLoadOlder,
+  onRetryLoad,
   onReply,
   onEdit,
   onPin,
@@ -214,7 +218,19 @@ export function MessageList({
           </div>
         )}
 
-        {isLoading && messages.length === 0 ? (
+        {loadError ? (
+          <div className="flex flex-col items-center justify-center py-12 text-center">
+            <p className="text-sm text-red-500">{loadError}</p>
+            <button
+              type="button"
+              onClick={onRetryLoad}
+              className="mt-3 rounded-xl px-4 py-1.5 text-xs font-medium text-white"
+              style={{ backgroundColor: "var(--accent-blue)" }}
+            >
+              Retry
+            </button>
+          </div>
+        ) : isLoading && messages.length === 0 ? (
           <p
             className="py-12 text-center text-sm"
             style={{ color: "var(--text-secondary)" }}

@@ -29,6 +29,9 @@ export function ChatPane() {
     (s) => s.loadedHistoryByConversation
   );
   const isLoadingMessages = useChatStore((s) => s.isLoadingMessages);
+  const messageErrorByConversation = useChatStore(
+    (s) => s.messageErrorByConversation
+  );
   const typingByConversation = useChatStore((s) => s.typingByConversation);
   const presenceByUser = useChatStore((s) => s.presenceByUser);
   const lastReadSentByConversation = useChatStore(
@@ -258,9 +261,11 @@ export function ChatPane() {
         hasMore={hasMoreByConversation[activeConversation.id] ?? false}
         hasLoadedHistory={hasLoadedOnce}
         isLoading={isLoadingMessages[activeConversation.id] ?? false}
+        loadError={messageErrorByConversation[activeConversation.id] ?? null}
         currentUserId={user.id}
         typingUserIds={typingUserIds}
         onLoadOlder={() => void loadOlderMessages(activeConversation.id)}
+        onRetryLoad={() => void loadMessages(activeConversation.id)}
         onReply={(msg) => {
           setEditingMessage(null);
           setReplyingTo(msg);

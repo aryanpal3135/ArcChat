@@ -252,4 +252,4 @@ def test_disappearing_messages_timer_and_expiry(client, seeded_session):
     assert msg_id not in sync_ids
 
     refreshed_conv = client.get(f"/conversations/{conv_id}", headers=demo_headers).json()
-    assert refreshed_conv["last_message"] is None
+    assert refreshed_conv["last_message"] is None or refreshed_conv["last_message"]["id"] != msg_id

@@ -54,6 +54,8 @@ interface ChatState {
   contacts: Contact[];
   isLoadingConversations: boolean;
   isLoadingMessages: Record<number, boolean>;
+  messageErrorByConversation: Record<number, string | null>;
+  pendingDeleteIds: Record<number, boolean>;
   lastSyncedMessageId: number;
   lastReadSentByConversation: Record<number, number>;
 
@@ -115,6 +117,8 @@ const initialState = {
   contacts: [] as Contact[],
   isLoadingConversations: false,
   isLoadingMessages: {} as Record<number, boolean>,
+  messageErrorByConversation: {} as Record<number, string | null>,
+  pendingDeleteIds: {} as Record<number, boolean>,
   lastSyncedMessageId: 0,
   lastReadSentByConversation: {} as Record<number, number>,
 };
@@ -264,6 +268,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   loadMessages: async (conversationId) => {
     set((state) => ({
       isLoadingMessages: { ...state.isLoadingMessages, [conversationId]: true },
+      messageErrorByConversation: {
+        ...state.messageErrorByConversation,
+        [conversationId]: null,
+      },
     }));
     try {
       const page = await conversationsApi.getMessages(conversationId, { limit: 30 });
@@ -307,11 +315,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
           },
           lastSyncedMessageId: latestId,
           isLoadingMessages: { ...state.isLoadingMessages, [conversationId]: false },
+          messageErrorByConversation: {
+            ...state.messageErrorByConversation,
+            [conversationId]: null,
+          },
         };
       });
     } catch {
       set((state) => ({
         isLoadingMessages: { ...state.isLoadingMessages, [conversationId]: false },
+        messageErrorByConversation: {
+          ...state.messageErrorByConversation,
+          [conversationId]: "Failed to load message history.",
+        },
       }));
     }
   },
@@ -456,6 +472,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   deleteMessage: (messageId, forEveryone) => {
+    set((state) => ({
+      pendingDeleteIds: { ...state.pendingDeleteIds, [messageId]: true },
+    }));
     signalSocket.send("message.delete", {
       message_id: messageId,
       for_everyone: forEveryone,
@@ -870,12 +889,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
           };
         }
 
+        const nextPending = { ...state.pendingDeleteIds };
+        delete nextPending[message_id];
+
         return {
           messagesByConversation: {
             ...state.messagesByConversation,
             [conversation_id]: nextList,
           },
           conversations: nextConvs,
+          pendingDeleteIds: nextPending,
         };
       });
       return;
